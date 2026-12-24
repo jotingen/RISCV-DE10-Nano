@@ -2,12 +2,16 @@
 db
 incremental_db
 /quartus/output/
+*.qws
 
 #Formal
 transcript
 
 #Local tool caches
+.cache
+.ivy2
 .metals
+.sbt
 project
 null
 verbose.log
