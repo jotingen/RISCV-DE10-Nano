@@ -459,275 +459,89 @@ assign HDMI_TX_D   = '0;
 assign HDMI_TX_HS  = '0;
 assign HDMI_TX_VS  = '0;
 
-//SpinalHDL version
-riscv_top riscv (
-  .IRQ                 (IRQ),
-  .busInst_req_cyc     (riscv_mmc_inst.Cyc  ),
-  .busInst_req_stb     (riscv_mmc_inst.Stb  ),
-  .busInst_req_we      (riscv_mmc_inst.We   ),
-  .busInst_req_adr     (riscv_mmc_inst.Adr  ),
-  .busInst_req_sel     (riscv_mmc_inst.Sel  ),
-  .busInst_req_data    (riscv_mmc_inst.Data ),
-  .busInst_req_tga     (riscv_mmc_inst.Tga  ),
-  .busInst_req_tgd     (riscv_mmc_inst.Tgd  ),
-  .busInst_req_tgc     (riscv_mmc_inst.Tgc  ),
-  .busInst_stall       (mmc_riscv_inst.Stall),
-  .busInst_rsp_ack     (mmc_riscv_inst.Ack  ),
-  .busInst_rsp_err     (mmc_riscv_inst.Err  ),
-  .busInst_rsp_rty     (mmc_riscv_inst.Rty  ),
-  .busInst_rsp_data    (mmc_riscv_inst.Data ),
-  .busInst_rsp_tga     (mmc_riscv_inst.Tga  ),
-  .busInst_rsp_tgd     (mmc_riscv_inst.Tgd  ),
-  .busInst_rsp_tgc     (mmc_riscv_inst.Tgc  ),
-  .busData_req_cyc     (riscv_mmc_data.Cyc  ),
-  .busData_req_stb     (riscv_mmc_data.Stb  ),
-  .busData_req_we      (riscv_mmc_data.We   ),
-  .busData_req_adr     (riscv_mmc_data.Adr  ),
-  .busData_req_sel     ({riscv_mmc_data.Sel[0],
-                         riscv_mmc_data.Sel[1],
-                         riscv_mmc_data.Sel[2],
-                         riscv_mmc_data.Sel[3]}),
-  .busData_req_data    ({riscv_mmc_data.Data[7:0],  
-                         riscv_mmc_data.Data[15:8], 
-                         riscv_mmc_data.Data[23:16],
-                         riscv_mmc_data.Data[31:24]}),
-  .busData_req_tga     (riscv_mmc_data.Tga  ),
-  .busData_req_tgd     (riscv_mmc_data.Tgd  ),
-  .busData_req_tgc     (riscv_mmc_data.Tgc  ),
-  .busData_stall       (mmc_riscv_data.Stall),
-  .busData_rsp_ack     (mmc_riscv_data.Ack  ),
-  .busData_rsp_err     (mmc_riscv_data.Err  ),
-  .busData_rsp_rty     (mmc_riscv_data.Rty  ),
-  .busData_rsp_data    ({mmc_riscv_data.Data[7:0],     
-                         mmc_riscv_data.Data[15:8],    
-                         mmc_riscv_data.Data[23:16],   
-                         mmc_riscv_data.Data[31:24]}), 
-  .busData_rsp_tga     (mmc_riscv_data.Tga  ),
-  .busData_rsp_tgd     (mmc_riscv_data.Tgd  ),
-  .busData_rsp_tgc     (mmc_riscv_data.Tgc  ),
+wishbone_pkg::bus_req_t cpu_data_req;
+wishbone_pkg::bus_rsp_t cpu_data_rsp;
+logic [riscv_pkg::REGISTER_PORTS-1:0] cpu_rvfi_valid;
+riscv_pkg::rvfi_t [riscv_pkg::REGISTER_PORTS-1:0] cpu_rvfi;
 
-  .rvfi_0_valid              (rvfi_valid[0]             ),
-  .rvfi_0_order              (rvfi_order[0]             ),
-  .rvfi_0_insn               (rvfi_insn[0]              ),
-  .rvfi_0_trap               (rvfi_trap[0]              ),
-  .rvfi_0_halt               (rvfi_halt[0]              ),
-  .rvfi_0_intr               (rvfi_intr[0]              ),
-  .rvfi_0_mode               (rvfi_mode[0]              ),
-  .rvfi_0_rs1_addr           (rvfi_rs1_addr[0]          ),
-  .rvfi_0_rs2_addr           (rvfi_rs2_addr[0]          ),
-  .rvfi_0_rs1_rdata          (rvfi_rs1_rdata[0]         ),
-  .rvfi_0_rs2_rdata          (rvfi_rs2_rdata [0]        ),
-  .rvfi_0_rd_addr            (rvfi_rd_addr[0]           ),
-  .rvfi_0_rd_wdata           (rvfi_rd_wdata[0]          ),
-  .rvfi_0_pc_rdata           (rvfi_pc_rdata[0]          ),
-  .rvfi_0_pc_wdata           (rvfi_pc_wdata[0]          ),
-  .rvfi_0_mem_addr           (rvfi_mem_addr[0]          ),
-  .rvfi_0_mem_rmask          (rvfi_mem_rmask[0]         ),
-  .rvfi_0_mem_wmask          (rvfi_mem_wmask[0]         ),
-  .rvfi_0_mem_rdata          (rvfi_mem_rdata[0]         ),
-  .rvfi_0_mem_wdata          (rvfi_mem_wdata[0]         ),
-  .rvfi_0_csr_mcycle_rmask   (rvfi_csr_mcycle_rmask[0]  ),
-  .rvfi_0_csr_mcycle_wmask   (rvfi_csr_mcycle_wmask[0]  ),
-  .rvfi_0_csr_mcycle_rdata   (rvfi_csr_mcycle_rdata[0]  ),
-  .rvfi_0_csr_mcycle_wdata   (rvfi_csr_mcycle_wdata[0]  ),
-  .rvfi_0_csr_minstret_rmask (rvfi_csr_minstret_rmask[0]),
-  .rvfi_0_csr_minstret_wmask (rvfi_csr_minstret_wmask[0]),
-  .rvfi_0_csr_minstret_rdata (rvfi_csr_minstret_rdata[0]),
-  .rvfi_0_csr_minstret_wdata (rvfi_csr_minstret_wdata[0]),
+// This top uses the big-endian SystemVerilog memory and peripheral ports.
+always_comb begin
+  riscv_mmc_data = cpu_data_req;
+  riscv_mmc_data.Sel = {cpu_data_req.Sel[0], cpu_data_req.Sel[1],
+                        cpu_data_req.Sel[2], cpu_data_req.Sel[3]};
+  riscv_mmc_data.Data = {cpu_data_req.Data[7:0], cpu_data_req.Data[15:8],
+                         cpu_data_req.Data[23:16], cpu_data_req.Data[31:24]};
+  cpu_data_rsp = mmc_riscv_data;
+  cpu_data_rsp.Data = {mmc_riscv_data.Data[7:0], mmc_riscv_data.Data[15:8],
+                       mmc_riscv_data.Data[23:16], mmc_riscv_data.Data[31:24]};
+end
 
-  .rvfi_1_valid              (rvfi_valid[1]             ),
-  .rvfi_1_order              (rvfi_order[1]             ),
-  .rvfi_1_insn               (rvfi_insn[1]              ),
-  .rvfi_1_trap               (rvfi_trap[1]              ),
-  .rvfi_1_halt               (rvfi_halt[1]              ),
-  .rvfi_1_intr               (rvfi_intr[1]              ),
-  .rvfi_1_mode               (rvfi_mode[1]              ),
-  .rvfi_1_rs1_addr           (rvfi_rs1_addr[1]          ),
-  .rvfi_1_rs2_addr           (rvfi_rs2_addr[1]          ),
-  .rvfi_1_rs1_rdata          (rvfi_rs1_rdata[1]         ),
-  .rvfi_1_rs2_rdata          (rvfi_rs2_rdata [1]        ),
-  .rvfi_1_rd_addr            (rvfi_rd_addr[1]           ),
-  .rvfi_1_rd_wdata           (rvfi_rd_wdata[1]          ),
-  .rvfi_1_pc_rdata           (rvfi_pc_rdata[1]          ),
-  .rvfi_1_pc_wdata           (rvfi_pc_wdata[1]          ),
-  .rvfi_1_mem_addr           (rvfi_mem_addr[1]          ),
-  .rvfi_1_mem_rmask          (rvfi_mem_rmask[1]         ),
-  .rvfi_1_mem_wmask          (rvfi_mem_wmask[1]         ),
-  .rvfi_1_mem_rdata          (rvfi_mem_rdata[1]         ),
-  .rvfi_1_mem_wdata          (rvfi_mem_wdata[1]         ),
-  .rvfi_1_csr_mcycle_rmask   (rvfi_csr_mcycle_rmask[1]  ),
-  .rvfi_1_csr_mcycle_wmask   (rvfi_csr_mcycle_wmask[1]  ),
-  .rvfi_1_csr_mcycle_rdata   (rvfi_csr_mcycle_rdata[1]  ),
-  .rvfi_1_csr_mcycle_wdata   (rvfi_csr_mcycle_wdata[1]  ),
-  .rvfi_1_csr_minstret_rmask (rvfi_csr_minstret_rmask[1]),
-  .rvfi_1_csr_minstret_wmask (rvfi_csr_minstret_wmask[1]),
-  .rvfi_1_csr_minstret_rdata (rvfi_csr_minstret_rdata[1]),
-  .rvfi_1_csr_minstret_wdata (rvfi_csr_minstret_wdata[1]),
-
-  .rvfi_2_valid              (rvfi_valid[2]             ),
-  .rvfi_2_order              (rvfi_order[2]             ),
-  .rvfi_2_insn               (rvfi_insn[2]              ),
-  .rvfi_2_trap               (rvfi_trap[2]              ),
-  .rvfi_2_halt               (rvfi_halt[2]              ),
-  .rvfi_2_intr               (rvfi_intr[2]              ),
-  .rvfi_2_mode               (rvfi_mode[2]              ),
-  .rvfi_2_rs1_addr           (rvfi_rs1_addr[2]          ),
-  .rvfi_2_rs2_addr           (rvfi_rs2_addr[2]          ),
-  .rvfi_2_rs1_rdata          (rvfi_rs1_rdata[2]         ),
-  .rvfi_2_rs2_rdata          (rvfi_rs2_rdata [2]        ),
-  .rvfi_2_rd_addr            (rvfi_rd_addr[2]           ),
-  .rvfi_2_rd_wdata           (rvfi_rd_wdata[2]          ),
-  .rvfi_2_pc_rdata           (rvfi_pc_rdata[2]          ),
-  .rvfi_2_pc_wdata           (rvfi_pc_wdata[2]          ),
-  .rvfi_2_mem_addr           (rvfi_mem_addr[2]          ),
-  .rvfi_2_mem_rmask          (rvfi_mem_rmask[2]         ),
-  .rvfi_2_mem_wmask          (rvfi_mem_wmask[2]         ),
-  .rvfi_2_mem_rdata          (rvfi_mem_rdata[2]         ),
-  .rvfi_2_mem_wdata          (rvfi_mem_wdata[2]         ),
-  .rvfi_2_csr_mcycle_rmask   (rvfi_csr_mcycle_rmask[2]  ),
-  .rvfi_2_csr_mcycle_wmask   (rvfi_csr_mcycle_wmask[2]  ),
-  .rvfi_2_csr_mcycle_rdata   (rvfi_csr_mcycle_rdata[2]  ),
-  .rvfi_2_csr_mcycle_wdata   (rvfi_csr_mcycle_wdata[2]  ),
-  .rvfi_2_csr_minstret_rmask (rvfi_csr_minstret_rmask[2]),
-  .rvfi_2_csr_minstret_wmask (rvfi_csr_minstret_wmask[2]),
-  .rvfi_2_csr_minstret_rdata (rvfi_csr_minstret_rdata[2]),
-  .rvfi_2_csr_minstret_wdata (rvfi_csr_minstret_wdata[2]),
-
-  .rvfi_3_valid              (rvfi_valid[3]             ),
-  .rvfi_3_order              (rvfi_order[3]             ),
-  .rvfi_3_insn               (rvfi_insn[3]              ),
-  .rvfi_3_trap               (rvfi_trap[3]              ),
-  .rvfi_3_halt               (rvfi_halt[3]              ),
-  .rvfi_3_intr               (rvfi_intr[3]              ),
-  .rvfi_3_mode               (rvfi_mode[3]              ),
-  .rvfi_3_rs1_addr           (rvfi_rs1_addr[3]          ),
-  .rvfi_3_rs2_addr           (rvfi_rs2_addr[3]          ),
-  .rvfi_3_rs1_rdata          (rvfi_rs1_rdata[3]         ),
-  .rvfi_3_rs2_rdata          (rvfi_rs2_rdata [3]        ),
-  .rvfi_3_rd_addr            (rvfi_rd_addr[3]           ),
-  .rvfi_3_rd_wdata           (rvfi_rd_wdata[3]          ),
-  .rvfi_3_pc_rdata           (rvfi_pc_rdata[3]          ),
-  .rvfi_3_pc_wdata           (rvfi_pc_wdata[3]          ),
-  .rvfi_3_mem_addr           (rvfi_mem_addr[3]          ),
-  .rvfi_3_mem_rmask          (rvfi_mem_rmask[3]         ),
-  .rvfi_3_mem_wmask          (rvfi_mem_wmask[3]         ),
-  .rvfi_3_mem_rdata          (rvfi_mem_rdata[3]         ),
-  .rvfi_3_mem_wdata          (rvfi_mem_wdata[3]         ),
-  .rvfi_3_csr_mcycle_rmask   (rvfi_csr_mcycle_rmask[3]  ),
-  .rvfi_3_csr_mcycle_wmask   (rvfi_csr_mcycle_wmask[3]  ),
-  .rvfi_3_csr_mcycle_rdata   (rvfi_csr_mcycle_rdata[3]  ),
-  .rvfi_3_csr_mcycle_wdata   (rvfi_csr_mcycle_wdata[3]  ),
-  .rvfi_3_csr_minstret_rmask (rvfi_csr_minstret_rmask[3]),
-  .rvfi_3_csr_minstret_wmask (rvfi_csr_minstret_wmask[3]),
-  .rvfi_3_csr_minstret_rdata (rvfi_csr_minstret_rdata[3]),
-  .rvfi_3_csr_minstret_wdata (rvfi_csr_minstret_wdata[3]),
-
-  .rvfi_4_valid              (rvfi_valid[4]             ),
-  .rvfi_4_order              (rvfi_order[4]             ),
-  .rvfi_4_insn               (rvfi_insn[4]              ),
-  .rvfi_4_trap               (rvfi_trap[4]              ),
-  .rvfi_4_halt               (rvfi_halt[4]              ),
-  .rvfi_4_intr               (rvfi_intr[4]              ),
-  .rvfi_4_mode               (rvfi_mode[4]              ),
-  .rvfi_4_rs1_addr           (rvfi_rs1_addr[4]          ),
-  .rvfi_4_rs2_addr           (rvfi_rs2_addr[4]          ),
-  .rvfi_4_rs1_rdata          (rvfi_rs1_rdata[4]         ),
-  .rvfi_4_rs2_rdata          (rvfi_rs2_rdata [4]        ),
-  .rvfi_4_rd_addr            (rvfi_rd_addr[4]           ),
-  .rvfi_4_rd_wdata           (rvfi_rd_wdata[4]          ),
-  .rvfi_4_pc_rdata           (rvfi_pc_rdata[4]          ),
-  .rvfi_4_pc_wdata           (rvfi_pc_wdata[4]          ),
-  .rvfi_4_mem_addr           (rvfi_mem_addr[4]          ),
-  .rvfi_4_mem_rmask          (rvfi_mem_rmask[4]         ),
-  .rvfi_4_mem_wmask          (rvfi_mem_wmask[4]         ),
-  .rvfi_4_mem_rdata          (rvfi_mem_rdata[4]         ),
-  .rvfi_4_mem_wdata          (rvfi_mem_wdata[4]         ),
-  .rvfi_4_csr_mcycle_rmask   (rvfi_csr_mcycle_rmask[4]  ),
-  .rvfi_4_csr_mcycle_wmask   (rvfi_csr_mcycle_wmask[4]  ),
-  .rvfi_4_csr_mcycle_rdata   (rvfi_csr_mcycle_rdata[4]  ),
-  .rvfi_4_csr_mcycle_wdata   (rvfi_csr_mcycle_wdata[4]  ),
-  .rvfi_4_csr_minstret_rmask (rvfi_csr_minstret_rmask[4]),
-  .rvfi_4_csr_minstret_wmask (rvfi_csr_minstret_wmask[4]),
-  .rvfi_4_csr_minstret_rdata (rvfi_csr_minstret_rdata[4]),
-  .rvfi_4_csr_minstret_wdata (rvfi_csr_minstret_wdata[4]),
-
-  .rvfi_5_valid              (rvfi_valid[5]             ),
-  .rvfi_5_order              (rvfi_order[5]             ),
-  .rvfi_5_insn               (rvfi_insn[5]              ),
-  .rvfi_5_trap               (rvfi_trap[5]              ),
-  .rvfi_5_halt               (rvfi_halt[5]              ),
-  .rvfi_5_intr               (rvfi_intr[5]              ),
-  .rvfi_5_mode               (rvfi_mode[5]              ),
-  .rvfi_5_rs1_addr           (rvfi_rs1_addr[5]          ),
-  .rvfi_5_rs2_addr           (rvfi_rs2_addr[5]          ),
-  .rvfi_5_rs1_rdata          (rvfi_rs1_rdata[5]         ),
-  .rvfi_5_rs2_rdata          (rvfi_rs2_rdata [5]        ),
-  .rvfi_5_rd_addr            (rvfi_rd_addr[5]           ),
-  .rvfi_5_rd_wdata           (rvfi_rd_wdata[5]          ),
-  .rvfi_5_pc_rdata           (rvfi_pc_rdata[5]          ),
-  .rvfi_5_pc_wdata           (rvfi_pc_wdata[5]          ),
-  .rvfi_5_mem_addr           (rvfi_mem_addr[5]          ),
-  .rvfi_5_mem_rmask          (rvfi_mem_rmask[5]         ),
-  .rvfi_5_mem_wmask          (rvfi_mem_wmask[5]         ),
-  .rvfi_5_mem_rdata          (rvfi_mem_rdata[5]         ),
-  .rvfi_5_mem_wdata          (rvfi_mem_wdata[5]         ),
-  .rvfi_5_csr_mcycle_rmask   (rvfi_csr_mcycle_rmask[5]  ),
-  .rvfi_5_csr_mcycle_wmask   (rvfi_csr_mcycle_wmask[5]  ),
-  .rvfi_5_csr_mcycle_rdata   (rvfi_csr_mcycle_rdata[5]  ),
-  .rvfi_5_csr_mcycle_wdata   (rvfi_csr_mcycle_wdata[5]  ),
-  .rvfi_5_csr_minstret_rmask (rvfi_csr_minstret_rmask[5]),
-  .rvfi_5_csr_minstret_wmask (rvfi_csr_minstret_wmask[5]),
-  .rvfi_5_csr_minstret_rdata (rvfi_csr_minstret_rdata[5]),
-  .rvfi_5_csr_minstret_wdata (rvfi_csr_minstret_wdata[5]),
-
-  .clk                 (clk),
-  .reset               (rst)
+de10_cpu riscv (
+  .clk(clk),
+  .rst(rst),
+  .irq_external(IRQ[0]),
+  .bus_inst_rsp(mmc_riscv_inst),
+  .bus_inst_req(riscv_mmc_inst),
+  .bus_data_rsp(cpu_data_rsp),
+  .bus_data_req(cpu_data_req),
+  .rvfi_valid(cpu_rvfi_valid),
+  .rvfi(cpu_rvfi)
 );
 
-//riscv #(.M_EXT(1)) riscv (
-//  .clk         (clk),
-//  .rst         (rst),
-//
-//  .bus_inst_flat_o  (riscv_mmc_inst), 
-//  .bus_inst_flat_i  (mmc_riscv_inst), 
-//
-//  .bus_data_flat_o  (riscv_mmc_data), 
-//  .bus_data_flat_i  (mmc_riscv_data) 
-//
-//`ifdef RISCV_FORMAL
-//  ,
-//  .rvfi_valid              (rvfi_valid             ),
-//  .rvfi_order              (rvfi_order             ),
-//  .rvfi_insn               (rvfi_insn              ),
-//  .rvfi_trap               (rvfi_trap              ),
-//  .rvfi_halt               (rvfi_halt              ),
-//  .rvfi_intr               (rvfi_intr              ),
-//  .rvfi_mode               (rvfi_mode              ),
-//  .rvfi_rs1_addr           (rvfi_rs1_addr          ),
-//  .rvfi_rs2_addr           (rvfi_rs2_addr          ),
-//  .rvfi_rs1_rdata          (rvfi_rs1_rdata         ),
-//  .rvfi_rs2_rdata          (rvfi_rs2_rdata         ),
-//  .rvfi_rd_addr            (rvfi_rd_addr           ),
-//  .rvfi_rd_wdata           (rvfi_rd_wdata          ),
-//  .rvfi_pc_rdata           (rvfi_pc_rdata          ),
-//  .rvfi_pc_wdata           (rvfi_pc_wdata          ),
-//  .rvfi_mem_addr           (rvfi_mem_addr          ),
-//  .rvfi_mem_rmask          (rvfi_mem_rmask         ),
-//  .rvfi_mem_wmask          (rvfi_mem_wmask         ),
-//  .rvfi_mem_rdata          (rvfi_mem_rdata         ),
-//  .rvfi_mem_wdata          (rvfi_mem_wdata         ),
-//                                                              
-//  .rvfi_csr_mcycle_rmask   (rvfi_csr_mcycle_rmask  ),
-//  .rvfi_csr_mcycle_wmask   (rvfi_csr_mcycle_wmask  ),
-//  .rvfi_csr_mcycle_rdata   (rvfi_csr_mcycle_rdata  ),
-//  .rvfi_csr_mcycle_wdata   (rvfi_csr_mcycle_wdata  ),
-//                                                              
-//  .rvfi_csr_minstret_rmask (rvfi_csr_minstret_rmask),
-//  .rvfi_csr_minstret_wmask (rvfi_csr_minstret_wmask),
-//  .rvfi_csr_minstret_rdata (rvfi_csr_minstret_rdata),
-//  .rvfi_csr_minstret_wdata (rvfi_csr_minstret_wdata)
-//`endif
-//);
+// Keep the legacy six-channel monitor interface. The core has no CSR trace fields.
+for (genvar lane = 0; lane < $bits(rvfi_valid); lane++) begin : gen_legacy_rvfi
+  if (lane < riscv_pkg::REGISTER_PORTS) begin : gen_core_lane
+    assign rvfi_valid[lane] = cpu_rvfi_valid[lane];
+    assign rvfi_order[lane] = cpu_rvfi[lane].order;
+    assign rvfi_insn[lane] = cpu_rvfi[lane].insn;
+    assign rvfi_trap[lane] = cpu_rvfi[lane].trap;
+    assign rvfi_halt[lane] = cpu_rvfi[lane].halt;
+    assign rvfi_intr[lane] = cpu_rvfi[lane].intr;
+    assign rvfi_mode[lane] = cpu_rvfi[lane].mode;
+    assign rvfi_rs1_addr[lane] = cpu_rvfi[lane].rs1_addr;
+    assign rvfi_rs2_addr[lane] = cpu_rvfi[lane].rs2_addr;
+    assign rvfi_rs1_rdata[lane] = cpu_rvfi[lane].rs1_rdata;
+    assign rvfi_rs2_rdata[lane] = cpu_rvfi[lane].rs2_rdata;
+    assign rvfi_rd_addr[lane] = cpu_rvfi[lane].rd_addr;
+    assign rvfi_rd_wdata[lane] = cpu_rvfi[lane].rd_wdata;
+    assign rvfi_pc_rdata[lane] = cpu_rvfi[lane].pc_rdata;
+    assign rvfi_pc_wdata[lane] = cpu_rvfi[lane].pc_wdata;
+    assign rvfi_mem_addr[lane] = cpu_rvfi[lane].mem_addr;
+    assign rvfi_mem_rmask[lane] = cpu_rvfi[lane].mem_rmask;
+    assign rvfi_mem_wmask[lane] = cpu_rvfi[lane].mem_wmask;
+    assign rvfi_mem_rdata[lane] = cpu_rvfi[lane].mem_rdata;
+    assign rvfi_mem_wdata[lane] = cpu_rvfi[lane].mem_wdata;
+  end else begin : gen_unused_lane
+    assign rvfi_valid[lane] = '0;
+    assign rvfi_order[lane] = '0;
+    assign rvfi_insn[lane] = '0;
+    assign rvfi_trap[lane] = '0;
+    assign rvfi_halt[lane] = '0;
+    assign rvfi_intr[lane] = '0;
+    assign rvfi_mode[lane] = '0;
+    assign rvfi_rs1_addr[lane] = '0;
+    assign rvfi_rs2_addr[lane] = '0;
+    assign rvfi_rs1_rdata[lane] = '0;
+    assign rvfi_rs2_rdata[lane] = '0;
+    assign rvfi_rd_addr[lane] = '0;
+    assign rvfi_rd_wdata[lane] = '0;
+    assign rvfi_pc_rdata[lane] = '0;
+    assign rvfi_pc_wdata[lane] = '0;
+    assign rvfi_mem_addr[lane] = '0;
+    assign rvfi_mem_rmask[lane] = '0;
+    assign rvfi_mem_wmask[lane] = '0;
+    assign rvfi_mem_rdata[lane] = '0;
+    assign rvfi_mem_wdata[lane] = '0;
+  end
+end
+assign rvfi_csr_mcycle_rmask = '0;
+assign rvfi_csr_mcycle_wmask = '0;
+assign rvfi_csr_mcycle_rdata = '0;
+assign rvfi_csr_mcycle_wdata = '0;
+assign rvfi_csr_minstret_rmask = '0;
+assign rvfi_csr_minstret_wmask = '0;
+assign rvfi_csr_minstret_rdata = '0;
+assign rvfi_csr_minstret_wdata = '0;
 
   mmc_wb mmc_inst (
     .clk         (clk),

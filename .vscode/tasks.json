@@ -2,18 +2,6 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
-			"label": "Compile RISCV",
-			"type": "shell",
-			"options": {
-				"cwd": "${workspaceFolder}"
-			},
-			"command": "sbt 'runMain riscv.riscv_top'",
-			"group": "build",
-			"presentation": {
-				"reveal": "always",
-			}
-		},
-		{
 			"label": "Compile LED",
 			"type": "shell",
 			"options": {
@@ -107,7 +95,7 @@
 			"presentation": {
 				"reveal": "always",
 			},
-			"command": "docker run --rm -v ${workspaceFolder}:/${workspaceFolderBasename} -w /${workspaceFolderBasename} verilator/verilator:latest --cc --exe --Mdir target/verilator --prefix tb_top --no-order-clock-delay +libext+.vo+ --top-module core_top -Itarget/220model -Itarget/altera_mf -Isrc/main/sv/quartus/multiplier -Isrc/main/sv/quartus/multiplier_signed_unsigned -Isrc/main/sv/quartus/multiplier_unsigned -Isrc/main/sv/quartus/divider -Isrc/main/sv/quartus/divider_unsigned -Isrc/main/sv/quartus/ram_debug -Isrc/main/sv/quartus/ram_mem -Isrc/main/sv/quartus/wishbone_buff -Isrc/main/sv/de10nano -Isrc/main/sv/de10nano/ddr3 -Isrc/main/sv/mem -Isrc/main/sv/mmc -Isrc/main/sv/mor1kx -Isubmodules/mor1kx/rtl/verilog -Isrc/main/sv/sdcard -Isrc/main/sv/spi -Isrc/main/sv/waveshare -Isrc/main/sv/waveshare/ILI9486 src/main/sv/wishbone/wishbone_pkg.sv tools/verilator/config.vlt target/tb_top.v",
+			"command": "docker run --rm -v ${workspaceFolder}:/${workspaceFolderBasename} -w /${workspaceFolderBasename} verilator/verilator:latest --cc --exe --Mdir target/verilator --prefix tb_top --no-order-clock-delay +libext+.vo+ --top-module core_top -Itarget/220model -Itarget/altera_mf -Isrc/main/sv/quartus/multiplier -Isrc/main/sv/quartus/multiplier_signed_unsigned -Isrc/main/sv/quartus/multiplier_unsigned -Isrc/main/sv/quartus/divider -Isrc/main/sv/quartus/divider_unsigned -Isrc/main/sv/quartus/ram_debug -Isrc/main/sv/quartus/ram_mem -Isrc/main/sv/quartus/wishbone_buff -Isrc/main/sv/de10nano -Isrc/main/sv/de10nano/ddr3 -Isrc/main/sv/mem -Isrc/main/sv/mmc -Isrc/main/sv/mor1kx -Isubmodules/mor1kx/rtl/verilog -Isrc/main/sv/sdcard -Isrc/main/sv/spi -Isrc/main/sv/waveshare -Isrc/main/sv/waveshare/ILI9486 -f sim/sv-riscv.f tools/verilator/config.vlt target/tb_top.v",
 			"dependsOrder": "sequence",
 			"dependsOn": [
 				"Compile Altera Files",

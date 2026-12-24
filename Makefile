@@ -10,26 +10,16 @@ clean:
 	make -C sim/regression clean
 
 .PHONY: build
-build: rvfimon riscv
+build: rvfimon fpga
 
-.PHONY: riscv
-riscv:
-	scalafmt -c src/spinalhdl/riscv/scalafmt.conf src/spinalhdl/riscv/src/main/scala/wishbone
-	scalafmt -c src/spinalhdl/riscv/scalafmt.conf src/spinalhdl/riscv/src/main/scala/riscv
-	scalafmt -c src/spinalhdl/riscv/scalafmt.conf src/spinalhdl/riscv/src/main/scala/led
-	scalafmt -c src/spinalhdl/riscv/scalafmt.conf src/spinalhdl/riscv/src/main/scala/keys
-	scalafmt -c src/spinalhdl/riscv/scalafmt.conf src/spinalhdl/riscv/src/main/scala/uart
-	cd src/spinalhdl/riscv; \
-	sbt "; set mainClass in (Compile, run) := Some(\"riscv.riscv_top\"); run\
-             ; set mainClass in (Compile, run) := Some(\"led.led_top\"); run\
-             ; set mainClass in (Compile, run) := Some(\"keys.keys_top\"); run\
-             ; set mainClass in (Compile, run) := Some(\"uart.uart_top\"); run"
-	sed -i 's/^\(\s*assert.*)\)\s*$$/\1;/' target/*.v
+.PHONY: fpga
+fpga:
+	sbt "runMain fpga.fpga_top" "runMain led.led_top" "runMain keys.keys_top" "runMain uart.uart_top"
 
 
 .PHONY: rvfimon
 rvfimon: 
-	mkdir -p output/rvfi; \
+	mkdir -p target/rvfi; \
 	cd submodules/riscv-formal/monitor; \
 	./generate.py -irv32imc -c 6 -a -p riscv_rvfimon  > ../../../target/rvfi/riscv_rvfimon.v
 

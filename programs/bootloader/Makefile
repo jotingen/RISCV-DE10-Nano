@@ -14,6 +14,8 @@ LIB          = $(OUTDIR)/lib$(LIB_SUFFIX)
 .PHONY: all
 all : | init  $(OBJ) $(ASSEMBLY) $(OUT) $(OUT_ASSEMBLY) $(BIN)
 
+$(OUT): riscv32.ld
+
 init:
 	mkdir -p $(OUTDIR)
 

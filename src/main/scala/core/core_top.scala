@@ -1,8 +1,6 @@
 package core
 
 import wishbone._
-import rvfimon._
-import riscv._
 import led._
 import keys._
 import mem._
@@ -215,14 +213,9 @@ class core_top extends Component {
 
   val FPGA_CLK1_50_area =
     new ClockingArea( FPGA_CLK1_50_domain ) {
-      val IRQ = Bits( 32 bits )
-      IRQ.clearAll()
-
-      val rvfi = Vec( RvfiMon(), 6 )
-
       val mmc_inst = new mmc_wb()
       val mmc_data = new mmc_wb()
-      val cpu = new riscv_top()
+      val cpu = new de10_cpu()
       val led = new led_top()
       val keys = new keys_top()
       val uart = new uart_top()
@@ -241,46 +234,11 @@ class core_top extends Component {
       mmc_inst.uart_mmc_flat_i.clearAll()
       mmc_inst.sdcard_mmc_flat_i.clearAll()
 
-      cpu.IRQ <> IRQ
-      Cat(
-        cpu.busInst.req.cyc,
-        cpu.busInst.req.stb,
-        cpu.busInst.req.we,
-        cpu.busInst.req.adr,
-        cpu.busInst.req.sel,
-        cpu.busInst.req.data,
-        cpu.busInst.req.tga,
-        cpu.busInst.req.tgd,
-        cpu.busInst.req.tgc
-      ) <> mmc_inst.riscv_mmc_flat_i
-      cpu.busInst.stall := mmc_inst.mmc_riscv_flat_o( 41 )
-      cpu.busInst.rsp.ack := mmc_inst.mmc_riscv_flat_o( 40 )
-      cpu.busInst.rsp.err := mmc_inst.mmc_riscv_flat_o( 39 )
-      cpu.busInst.rsp.rty := mmc_inst.mmc_riscv_flat_o( 38 )
-      cpu.busInst.rsp.data := mmc_inst.mmc_riscv_flat_o( 37 downto 6 )
-      cpu.busInst.rsp.tga := mmc_inst.mmc_riscv_flat_o( 5 downto 5 )
-      cpu.busInst.rsp.tgd := mmc_inst.mmc_riscv_flat_o( 4 downto 4 )
-      cpu.busInst.rsp.tgc := mmc_inst.mmc_riscv_flat_o( 3 downto 0 )
-      Cat(
-        cpu.busData.req.cyc,
-        cpu.busData.req.stb,
-        cpu.busData.req.we,
-        cpu.busData.req.adr,
-        cpu.busData.req.sel,
-        cpu.busData.req.data,
-        cpu.busData.req.tga,
-        cpu.busData.req.tgd,
-        cpu.busData.req.tgc
-      ) <> mmc_data.riscv_mmc_flat_i
-      cpu.busData.stall := mmc_data.mmc_riscv_flat_o( 41 )
-      cpu.busData.rsp.ack := mmc_data.mmc_riscv_flat_o( 40 )
-      cpu.busData.rsp.err := mmc_data.mmc_riscv_flat_o( 39 )
-      cpu.busData.rsp.rty := mmc_data.mmc_riscv_flat_o( 38 )
-      cpu.busData.rsp.data := mmc_data.mmc_riscv_flat_o( 37 downto 6 )
-      cpu.busData.rsp.tga := mmc_data.mmc_riscv_flat_o( 5 downto 5 )
-      cpu.busData.rsp.tgd := mmc_data.mmc_riscv_flat_o( 4 downto 4 )
-      cpu.busData.rsp.tgc := mmc_data.mmc_riscv_flat_o( 3 downto 0 )
-      cpu.rvfi <> rvfi
+      cpu.irq_external := uart.IRQ
+      mmc_inst.riscv_mmc_flat_i := cpu.bus_inst_req
+      cpu.bus_inst_rsp := mmc_inst.mmc_riscv_flat_o
+      mmc_data.riscv_mmc_flat_i := cpu.bus_data_req
+      cpu.bus_data_rsp := mmc_data.mmc_riscv_flat_o
 
       led.LED <> LED
       Cat(
@@ -329,7 +287,6 @@ class core_top extends Component {
       uart.RXD := GPIO_0_03
       uart.CTS := GPIO_0_07
       GPIO_0_09 := uart.RTS
-      uart.IRQ <> IRQ( 0 )
       Cat(
         uart.bus.stall,
         uart.bus.rsp.ack,
@@ -487,6 +444,17 @@ class core_top extends Component {
       ddr3_hps_f2h_sdram0_data_byteenable.setAll()
       ddr3_hps_f2h_sdram0_data_burstcount <> ddr3.ddr3_avl_size
     }
+}
+
+class de10_cpu extends BlackBox {
+  val clk = in( Bool )
+  val rst = in( Bool )
+  val irq_external = in( Bool )
+  val bus_inst_rsp = in( Bits( 42 bits ) )
+  val bus_inst_req = out( Bits( 77 bits ) )
+  val bus_data_rsp = in( Bits( 42 bits ) )
+  val bus_data_req = out( Bits( 77 bits ) )
+  mapCurrentClockDomain( clock = clk, reset = rst, resetActiveLevel = HIGH )
 }
 
 class mmc_wb extends BlackBox {

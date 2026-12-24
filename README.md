@@ -18,27 +18,11 @@ Back in college I built a Little Computer 3 that eventually was run on an FPGA a
 
 ### CPU
 
-The CPU is a 32 bit RISCV with the multiplication instruction additions. There is one instruction port and one data port. I opted for two ports early on since the built in FPGA memory has 2 ports available. The instruction bus has been ported to Wishbone to enable pipelined requests. One of the biggest bottlenecks early on was just waiting for instructions to come in. The CPU is divided into stages that seem pretty standard for CPU designs:
+The DE10-Nano uses the [sv-riscv](https://github.com/jotingen/sv-riscv) RV32IMC core over separate instruction and data Wishbone ports. Initialize the pinned core checkout with `git submodule update --init submodules/sv-riscv`. The board still uses SpinalHDL to generate the FPGA wrapper and some peripherals; `make fpga` no longer generates a CPU.
 
-**Instruction Fetch**
+The replacement CPU starts at `0x200`. Rebuild the bootloader and regenerate any RAM initialization image made for the old reset address (`0x0`).
 
-Responsible for constantly requesting instructions from memory. There is a 8 instruction buffer that is filled while the CPU is waiting for some op to finish. Originally the code I was running had a 96% branch miss rate, so I recently added a simple branch predictor which cut the miss rate down to 6% or so.
-
-**Instruction Decode**
-
-Breaks down the instructions into their peices. The RISCV instruction set is slick in that generally the same field use the same bits for all ops.
-
-**Instruction Dispatch**
-
-Is responsible fordeciding what section of the CPU to send the op to. In the future I hope to get some out of order functionality implemented, in which this stage will need to be expanded to handle more than one instruction at a time.
-
-**Execution**
-
-Originally all ops were processed by the same block of logic, but it quickly turned into a huge timing issue for Quartus. Now it is being split into seperate blocks, a Branch Unit, Load/Store Unit, Division Unit, Multiplication Unit, and an ALU for everything else.
-
-**Write Back**
-
-Handles storing the new values of registers. Its more desirable to have them written in the previous stage, but the amount of muxing caused a big mess with timing.
+Use the tests in `submodules/sv-riscv` for standalone CPU verification. The old CPU formal jobs in `formal/` target the removed implementations and have not been ported. The legacy SoC simulation monitor still exposes six RVFI slots, but only the replacement core's slots carry events and CSR trace fields are not available.
 
 ### Display
 

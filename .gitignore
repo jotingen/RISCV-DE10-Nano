@@ -1,6 +1,7 @@
 #Quartus
 db
 incremental_db
+/quartus/output/
 
 #Formal
 transcript
