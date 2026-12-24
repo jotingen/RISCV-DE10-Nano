@@ -3,7 +3,7 @@
 module soc_unit_test;
   `include "../../soc_setup.svh"
 
-  defparam de10nano.mem.ram.altsyncram_component.init_file = "../../../../../target/programs/bootloader/bootloader_preloaded.32.hex";
+  defparam de10nano.mem.ram.altsyncram_component.init_file = "../../../../../target/programs/bootloader/bootloader_preloaded.32.mif";
 
   `SVUNIT_TESTS_BEGIN
 

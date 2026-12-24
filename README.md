@@ -18,9 +18,13 @@ Back in college I built a Little Computer 3 that eventually was run on an FPGA a
 
 ### CPU
 
-The DE10-Nano uses the [sv-riscv](https://github.com/jotingen/sv-riscv) RV32IMC core over separate instruction and data Wishbone ports. Initialize the pinned core checkout with `git submodule update --init submodules/sv-riscv`. The board still uses SpinalHDL to generate the FPGA wrapper and some peripherals; `make fpga` no longer generates a CPU.
+The DE10-Nano uses the [sv-riscv](https://github.com/jotingen/sv-riscv) RV32IMC core over separate instruction and data Wishbone ports. Initialize dependencies with `git submodule update --init --recursive`.
 
-The replacement CPU starts at `0x200`. Rebuild the bootloader and regenerate any RAM initialization image made for the old reset address (`0x0`).
+Open `quartus/DE10Nano.qpf` in Quartus to build the FPGA. The checked-in `src/main/sv/top.sv` is the board top; no Scala generation step is needed. The Verilator board build uses `sim/de10nano.f` with `SIM` defined and the Quartus simulation libraries.
+
+Run `make test-peripherals` with Verilator to exercise the LED, keys, and UART without the Quartus simulation libraries.
+
+The replacement CPU starts at `0x200`. Rebuild the bootloader for this address and use the generated word-addressed `.32.mif` image to initialize FPGA RAM in simulation.
 
 Use the tests in `submodules/sv-riscv` for standalone CPU verification. The old CPU formal jobs in `formal/` target the removed implementations and have not been ported. The legacy SoC simulation monitor still exposes six RVFI slots, but only the replacement core's slots carry events and CSR trace fields are not available.
 
@@ -30,7 +34,7 @@ I am using a touch display to give more feedback than just flashing lights. It i
 
 ### UART
 
-Discovered the existance of UART later into the project, and now there is a block for driving that. Via a UART-USB adaptor I am able to recieve text on a terminal interface. Right now it can only be written to, in the future I'll expand it to accept input form whatever it is connectd to.
+The UART has 16-byte transmit and receive FIFOs, RTS/CTS flow control, and a receive interrupt. The data, baud divisor, and receive count registers are at offsets `0x0`, `0x4`, and `0x8`.
 
 ### SDCard
 

@@ -10,12 +10,17 @@ clean:
 	make -C sim/regression clean
 
 .PHONY: build
-build: rvfimon fpga
+build: rvfimon
 
-.PHONY: fpga
-fpga:
-	sbt "runMain fpga.fpga_top" "runMain led.led_top" "runMain keys.keys_top" "runMain uart.uart_top"
-
+.PHONY: test-peripherals
+test-peripherals:
+	mkdir -p target/peripherals
+	verilator --binary --timing --assert --timescale 1ns/1ps --Mdir target/peripherals \
+	  --top-module de10_peripherals_tb src/main/sv/wishbone/wishbone_pkg.sv \
+	  src/main/sv/mmc/mmc_wb.sv \
+	  src/main/sv/de10nano/debounce.v src/main/sv/de10nano/keys.sv src/main/sv/de10nano/led.sv \
+	  src/main/sv/uart/uart.sv src/test/sv/de10_peripherals_tb.sv
+	./target/peripherals/Vde10_peripherals_tb
 
 .PHONY: rvfimon
 rvfimon: 

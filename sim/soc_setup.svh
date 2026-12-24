@@ -75,9 +75,9 @@ logic           GPIO_0_03; //UART RXD
 logic           GPIO_0_04;
 logic           GPIO_0_05; //UART TXD
 logic           GPIO_0_06;
-logic           GPIO_0_07; //UART RTS
+logic           GPIO_0_07; //UART CTS
 logic           GPIO_0_08;
-logic           GPIO_0_09; //UART CTS
+logic           GPIO_0_09; //UART RTS
 logic           GPIO_0_10;
 logic           GPIO_0_11;
 logic           GPIO_0_12;
@@ -260,9 +260,9 @@ top de10nano(
   .GPIO_0_04,
   .GPIO_0_05, //UART TXD
   .GPIO_0_06,
-  .GPIO_0_07, //UART RTS
+  .GPIO_0_07, //UART CTS
   .GPIO_0_08,
-  .GPIO_0_09, //UART CTS
+  .GPIO_0_09, //UART RTS
   .GPIO_0_10,
   .GPIO_0_11,
   .GPIO_0_12,
@@ -452,7 +452,6 @@ riscv_rvfimon monitor (
 );
 
 //assign  GPIO_0_03 = '1;
-//assign  GPIO_0_09 = '1;
 //
 //logic uart_state_idle;
 //logic uart_state_something;
@@ -667,9 +666,9 @@ riscv_rvfimon monitor (
                      .rvfi_insn              (rvfi_insn),             
                      .rvfi_pc_rdata          (rvfi_pc_rdata),
                      .ddr3                   (ddr3.ddr3));         
-    uart_mon.monitor(.RTS (GPIO_0_07),
+    uart_mon.monitor(.RTS (GPIO_0_09),
                      .TXD (GPIO_0_05));
-    uart_dvr.drive(.CTS (GPIO_0_09),
+    uart_dvr.drive(.CTS (GPIO_0_07),
                    .RXD (GPIO_0_03));
     `FAIL_IF(ddr3_mon.fail());
     //Comment out if were getting a ROB error, 

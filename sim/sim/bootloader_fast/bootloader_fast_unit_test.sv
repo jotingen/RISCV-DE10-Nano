@@ -181,7 +181,6 @@ module soc_unit_test;
   logic [5:0]       rvfi_halt;
   logic [5:0]       rvfi_intr;
   logic [5:0][ 1:0] rvfi_mode;
-  logic [5:0][ 1:0] rvfi_ixl;
   logic [5:0][ 4:0] rvfi_rs1_addr;
   logic [5:0][ 4:0] rvfi_rs2_addr;
   logic [5:0][31:0] rvfi_rs1_rdata;
@@ -366,7 +365,6 @@ module soc_unit_test;
     .rvfi_halt,
     .rvfi_intr,
     .rvfi_mode,
-    .rvfi_ixl,
     .rvfi_rs1_addr,
     .rvfi_rs2_addr,
     .rvfi_rs1_rdata,
@@ -568,7 +566,6 @@ always
                      .rvfi_halt              (rvfi_halt),             
                      .rvfi_intr              (rvfi_intr),             
                      .rvfi_mode              (rvfi_mode),             
-                     .rvfi_ixl               (rvfi_ixl),              
                      .rvfi_rs1_addr          (rvfi_rs1_addr),         
                      .rvfi_rs2_addr          (rvfi_rs2_addr),         
                      .rvfi_rs1_rdata         (rvfi_rs1_rdata),        
@@ -650,14 +647,13 @@ always
   //===================================
 
   int cycleCount;
+  defparam de10nano.mem.ram.altsyncram_component.init_file =
+      "../../../target/programs/bootloader/bootloader_fast.32.mif";
+
   `SVUNIT_TESTS_BEGIN
 
   `SVTEST(SIM_BOOTLOADER_FAST)
   cycleCount = 0;
-  $readmemh("../../../target/programs/bootloader/bootloader_fast_3.v", de10nano.mem.mem_array_3);
-  $readmemh("../../../target/programs/bootloader/bootloader_fast_2.v", de10nano.mem.mem_array_2);
-  $readmemh("../../../target/programs/bootloader/bootloader_fast_1.v", de10nano.mem.mem_array_1);
-  $readmemh("../../../target/programs/bootloader/bootloader_fast_0.v", de10nano.mem.mem_array_0);
   $readmemh("../../../target/programs/apps/blinky/blinky_sdc.v", sd.flash_mem);
 
   //Blinky will repeat forever

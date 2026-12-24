@@ -3,7 +3,7 @@
 module soc_unit_test;
   `include "../../soc_setup.svh"
 
-  defparam de10nano.mem.ram.altsyncram_component.init_file = "../../../../target/programs/regressions/02_debug_sweep.32.hex";
+  defparam de10nano.mem.ram.altsyncram_component.init_file = "../../../../target/programs/regressions/02_debug_sweep.32.mif";
 
   //===================================
   // All tests are defined between the

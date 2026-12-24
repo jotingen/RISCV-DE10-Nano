@@ -1,0 +1,121 @@
+module de10_peripherals_tb;
+  timeunit 1ns;
+  timeprecision 1ps;
+  import wishbone_pkg::*;
+
+  localparam int BAUD = 16;
+  localparam logic [7:0] TEST_BYTE = 8'ha7;
+  logic clk = 0, rst = 1;
+  always #5 clk = !clk;
+
+  typedef enum {LED_PORT, KEYS_PORT, UART_PORT} target_t;
+  bus_req_t req, led_req, keys_req, uart_req;
+  bus_rsp_t rsp, led_rsp, keys_rsp, uart_rsp;
+  logic [7:0] leds;
+  logic [1:0] key_n = '1;
+  logic txd, cts = 0, rts, irq;
+
+  mmc_wb bus_mux (
+    .clk(clk), .rst(rst),
+    .riscv_mmc_flat_i(req), .mmc_riscv_flat_o(rsp),
+    .mmc_led_flat_o(led_req), .led_mmc_flat_i(led_rsp),
+    .mmc_keys_flat_o(keys_req), .keys_mmc_flat_i(keys_rsp),
+    .mmc_uart_flat_o(uart_req), .uart_mmc_flat_i(uart_rsp),
+    .mmc_mem_flat_o(), .mem_mmc_flat_i('0),
+    .mmc_ddr3_flat_o(), .ddr3_mmc_flat_i('0),
+    .mmc_ddr3cntl_flat_o(), .ddr3cntl_mmc_flat_i('0),
+    .mmc_sdcard_flat_o(), .sdcard_mmc_flat_i('0),
+    .mmc_debug_flat_o(), .debug_mmc_flat_i('0)
+  );
+
+  led led_dut (
+    .clk(clk), .rst(rst), .LED(leds),
+    .bus_req(led_req), .bus_rsp(led_rsp)
+  );
+  keys #(.DEBOUNCE_CYCLES(4)) keys_dut (
+    .clk(clk), .rst(rst), .KEY(key_n),
+    .bus_req(keys_req), .bus_rsp(keys_rsp)
+  );
+  uart uart_dut (
+    .clk(clk), .rst(rst), .TXD(txd), .RXD(txd), .CTS(cts), .RTS(rts),
+    .GND(), .IRQ(irq),
+    .bus_req(uart_req), .bus_rsp(uart_rsp)
+  );
+
+  task automatic transfer(target_t device, logic write_en, logic [31:0] addr,
+                          logic [3:0] lanes, logic [31:0] data,
+                          logic [31:0] expected_data = '0);
+    logic [31:0] base;
+    @(negedge clk);
+    case (device)
+      LED_PORT: base = 32'hc000_0000;
+      KEYS_PORT: base = 32'hc100_0000;
+      UART_PORT: base = 32'hc304_0000;
+    endcase
+    req = '{Cyc: 1, Stb: 1, We: write_en, Adr: base + addr, Sel: lanes, Data: data,
+            Tga: 1, Tgd: 0, Tgc: 4'ha};
+    @(negedge clk);
+    assert (rsp.Ack && !rsp.Err && !rsp.Rty && {rsp.Tga, rsp.Tgd, rsp.Tgc} == 6'b10_1010)
+      else $fatal(1, "Invalid Wishbone response at %0d:%h", device, addr);
+    if (!write_en)
+      assert (rsp.Data == expected_data)
+        else $fatal(1, "Read at %0d:%h returned %h, expected %h", device, addr, rsp.Data, expected_data);
+    req = '0;
+  endtask
+
+  initial begin
+    req = '0;
+    repeat (3) @(negedge clk);
+    rst = 0;
+    assert (leds == 8'haa) else $fatal(1, "Wrong reset LED value");
+    transfer(LED_PORT, 1, 0, 4'b0001, 32'h0000_0012);
+    transfer(LED_PORT, 0, 0, 4'b1000, '0, 32'haa00_0000);
+    transfer(LED_PORT, 1, 0, 4'b1000, 32'h3500_0000);
+    transfer(LED_PORT, 0, 0, 4'b1000, '0, 32'h3500_0000);
+
+    key_n = 2'b01;
+    transfer(KEYS_PORT, 0, 4, 4'b1000, '0, '0);
+    repeat (8) @(negedge clk);
+    transfer(KEYS_PORT, 0, 0, 4'b1000, '0, '0);
+    transfer(KEYS_PORT, 0, 4, 4'b1000, '0, 32'h0100_0000);
+
+    transfer(UART_PORT, 1, 4, 4'b1111, 32'h1000_0000);
+    transfer(UART_PORT, 0, 4, 4'b1111, '0, 32'h1000_0000);
+    transfer(UART_PORT, 1, 0, 4'b1000, 32'ha700_0000);
+    repeat (BAUD) @(negedge clk);
+    assert (txd && !irq) else $fatal(1, "UART ignored CTS");
+    cts = 1;
+    @(negedge txd);
+    repeat (BAUD / 2) @(negedge clk);
+    assert (!txd) else $fatal(1, "Missing UART start bit");
+    for (int bit_idx = 0; bit_idx < 8; bit_idx++) begin
+      repeat (BAUD) @(negedge clk);
+      assert (txd == TEST_BYTE[bit_idx])
+        else $fatal(1, "Wrong UART data bit %0d", bit_idx);
+    end
+    repeat (BAUD) @(negedge clk);
+    assert (txd) else $fatal(1, "Wrong UART parity bit");
+    repeat (BAUD + 4) @(negedge clk);
+    assert (txd && irq && !rts) else $fatal(1, "UART loopback stop bit or RX interrupt missing");
+    transfer(UART_PORT, 0, 8, 4'b1000, '0, 32'h0100_0000);
+    transfer(UART_PORT, 0, 0, 4'b1000, '0, 32'ha700_0000);
+    assert (!irq) else $fatal(1, "UART RX interrupt stuck after reading the FIFO");
+
+    cts = 0;
+    repeat (16) transfer(UART_PORT, 1, 0, 4'b1000, 32'ha700_0000);
+    @(negedge clk);
+    req = '{Cyc: 1, Stb: 1, We: 1, Adr: 32'hc304_0000, Sel: 4'b1000,
+            Data: 32'hff00_0000, default: '0};
+    #1;
+    assert (rsp.Stall && !rsp.Ack) else $fatal(1, "Full UART TX FIFO accepted another byte");
+    @(negedge clk);
+    req = '0;
+    transfer(UART_PORT, 0, 8, 4'b1000, '0, '0);
+    $finish;
+  end
+
+  initial begin
+    #10000;
+    $fatal(1, "Peripheral test timed out");
+  end
+endmodule

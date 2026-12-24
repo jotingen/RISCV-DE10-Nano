@@ -11,12 +11,12 @@ parameter NBITS = 20;
 reg [NBITS-1:0] count;
 reg xnew;
 	
-always@(posedge clk or negedge reset_n)
+always@(posedge clk)
 begin
   if(!reset_n)
   begin
-    xnew <= idebounce;
-	 odebounce <= idebounce;
+    xnew <= 1'b0;
+	 odebounce <= 1'b0;
 	 count <= 0;
   end
   else if(idebounce != xnew)
@@ -24,7 +24,7 @@ begin
     xnew <= idebounce;
 	 count <= 0;
   end
-  else if(count == NDELAY)
+  else if(count == NBITS'(NDELAY))
     odebounce <= xnew;
   else
     count <= count+1;

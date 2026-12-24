@@ -49,9 +49,9 @@ input  logic           GPIO_0_03, //UART RXD
 output logic           GPIO_0_04,
 output logic           GPIO_0_05, //UART TXD
 output logic           GPIO_0_06,
-output logic           GPIO_0_07, //UART CTS
+input  logic           GPIO_0_07, //UART CTS
 output logic           GPIO_0_08,
-input  logic           GPIO_0_09, //UART RTS
+output logic           GPIO_0_09, //UART RTS
 output logic           GPIO_0_10,
 output logic           GPIO_0_11,
 output logic           GPIO_0_12,
@@ -312,16 +312,12 @@ wishbone_pkg::bus_req_t mmc_ddr3_inst;
 wishbone_pkg::bus_rsp_t ddr3_mmc_inst;
 
 wishbone_pkg::bus_req_t mmc_ddr3cntl_inst;
-wishbone_pkg::bus_rsp_t ddr3cntl_mmc_inst;
 
 wishbone_pkg::bus_req_t mmc_led_inst;
-wishbone_pkg::bus_rsp_t led_mmc_inst;
 
 wishbone_pkg::bus_req_t mmc_keys_inst;
-wishbone_pkg::bus_rsp_t keys_mmc_inst;
 
 wishbone_pkg::bus_req_t mmc_uart_inst;
-wishbone_pkg::bus_rsp_t uart_mmc_inst;
 
 wishbone_pkg::bus_req_t mmc_touchpad_inst;
 wishbone_pkg::bus_rsp_t touchpad_mmc_inst;
@@ -336,7 +332,6 @@ wishbone_pkg::bus_req_t mmc_consolebuff_inst;
 wishbone_pkg::bus_rsp_t consolebuff_mmc_inst;
 
 wishbone_pkg::bus_req_t mmc_sdcard_inst;
-wishbone_pkg::bus_rsp_t sdcard_mmc_inst;
 
 wishbone_pkg::bus_req_t mmc_debug_inst;
 wishbone_pkg::bus_rsp_t debug_mmc_inst;
@@ -361,18 +356,6 @@ wishbone_pkg::bus_rsp_t keys_mmc_data;
 
 wishbone_pkg::bus_req_t mmc_uart_data;
 wishbone_pkg::bus_rsp_t uart_mmc_data;
-
-wishbone_pkg::bus_req_t mmc_touchpad_data;
-wishbone_pkg::bus_rsp_t touchpad_mmc_data;
-
-wishbone_pkg::bus_req_t mmc_display_data;
-wishbone_pkg::bus_rsp_t display_mmc_data;
-
-wishbone_pkg::bus_req_t mmc_displaybuff_data;
-wishbone_pkg::bus_rsp_t displaybuff_mmc_data;
-
-wishbone_pkg::bus_req_t mmc_consolebuff_data;
-wishbone_pkg::bus_rsp_t consolebuff_mmc_data;
 
 wishbone_pkg::bus_req_t mmc_sdcard_data;
 wishbone_pkg::bus_rsp_t sdcard_mmc_data;
@@ -557,19 +540,19 @@ assign rvfi_csr_minstret_wdata = '0;
     .ddr3_mmc_flat_i   (ddr3_mmc_inst),
   
     .mmc_ddr3cntl_flat_o   (mmc_ddr3cntl_inst),
-    .ddr3cntl_mmc_flat_i   (ddr3cntl_mmc_inst),
+    .ddr3cntl_mmc_flat_i   ('0),
   
     .mmc_led_flat_o    (mmc_led_inst),
-    .led_mmc_flat_i    (led_mmc_inst),
+    .led_mmc_flat_i    ('0),
   
     .mmc_keys_flat_o   (mmc_keys_inst),
-    .keys_mmc_flat_i   (keys_mmc_inst),
+    .keys_mmc_flat_i    ('0),
   
     .mmc_uart_flat_o   (mmc_uart_inst),
-    .uart_mmc_flat_i   (uart_mmc_inst),
+    .uart_mmc_flat_i    ('0),
   
     .mmc_sdcard_flat_o (mmc_sdcard_inst),
-    .sdcard_mmc_flat_i (sdcard_mmc_inst),
+    .sdcard_mmc_flat_i  ('0),
   
     .mmc_debug_flat_o  (mmc_debug_inst),
     .debug_mmc_flat_i  (debug_mmc_inst)
@@ -642,89 +625,34 @@ assign rvfi_csr_minstret_wdata = '0;
     .bus_data_flat_o                (ddr3_mmc_data)
   );
   
-  //SpinalHDL version
-  led_top led (
-    .clk         (clk),
-    .reset       (rst),
-  
-    .LED         (LED),
-  
-    .bus_req_cyc     (mmc_led_data.Cyc  ),
-    .bus_req_stb     (mmc_led_data.Stb  ),
-    .bus_req_we      (mmc_led_data.We   ),
-    .bus_req_adr     (mmc_led_data.Adr  ),
-    .bus_req_sel     (mmc_led_data.Sel  ),
-    .bus_req_data    (mmc_led_data.Data ),
-    .bus_req_tga     (mmc_led_data.Tga  ),
-    .bus_req_tgd     (mmc_led_data.Tgd  ),
-    .bus_req_tgc     (mmc_led_data.Tgc  ),
-    .bus_stall       (led_mmc_data.Stall),
-    .bus_rsp_ack     (led_mmc_data.Ack  ),
-    .bus_rsp_err     (led_mmc_data.Err  ),
-    .bus_rsp_rty     (led_mmc_data.Rty  ),
-    .bus_rsp_data    (led_mmc_data.Data ),
-    .bus_rsp_tga     (led_mmc_data.Tga  ),
-    .bus_rsp_tgd     (led_mmc_data.Tgd  ),
-    .bus_rsp_tgc     (led_mmc_data.Tgc  )
+  led led (
+    .clk(clk),
+    .rst(rst),
+    .LED(LED),
+    .bus_req(mmc_led_data),
+    .bus_rsp(led_mmc_data)
   );
   
-  //SpinalHDL version
-  keys_top keys (
-    .clk         (clk),
-    .reset       (rst),
-  
-    .KEY         (KEY),
-  
-    .bus_req_cyc     (mmc_keys_data.Cyc  ),
-    .bus_req_stb     (mmc_keys_data.Stb  ),
-    .bus_req_we      (mmc_keys_data.We   ),
-    .bus_req_adr     (mmc_keys_data.Adr  ),
-    .bus_req_sel     (mmc_keys_data.Sel  ),
-    .bus_req_data    (mmc_keys_data.Data ),
-    .bus_req_tga     (mmc_keys_data.Tga  ),
-    .bus_req_tgd     (mmc_keys_data.Tgd  ),
-    .bus_req_tgc     (mmc_keys_data.Tgc  ),
-    .bus_stall       (keys_mmc_data.Stall),
-    .bus_rsp_ack     (keys_mmc_data.Ack  ),
-    .bus_rsp_err     (keys_mmc_data.Err  ),
-    .bus_rsp_rty     (keys_mmc_data.Rty  ),
-    .bus_rsp_data    (keys_mmc_data.Data ),
-    .bus_rsp_tga     (keys_mmc_data.Tga  ),
-    .bus_rsp_tgd     (keys_mmc_data.Tgd  ),
-    .bus_rsp_tgc     (keys_mmc_data.Tgc  )
+  keys keys (
+    .clk(clk),
+    .rst(rst),
+    .KEY(KEY),
+    .bus_req(mmc_keys_data),
+    .bus_rsp(keys_mmc_data)
   );
   
-  //SpinalHDL version
-  uart_top uart (
-    .clk         (clk),
-    .reset       (rst),
-  
-    .IRQ         (IRQ[0]),
-
-    .GND (GPIO_0_01),
-    .TXD (GPIO_0_05),
-    .RXD (GPIO_0_03),
-    .CTS (GPIO_0_09),
-    .RTS (GPIO_0_07),
-  
-    .bus_req_cyc     (mmc_uart_data.Cyc  ),
-    .bus_req_stb     (mmc_uart_data.Stb  ),
-    .bus_req_we      (mmc_uart_data.We   ),
-    .bus_req_adr     (mmc_uart_data.Adr  ),
-    .bus_req_sel     (mmc_uart_data.Sel  ),
-    .bus_req_data    (mmc_uart_data.Data ),
-    .bus_req_tga     (mmc_uart_data.Tga  ),
-    .bus_req_tgd     (mmc_uart_data.Tgd  ),
-    .bus_req_tgc     (mmc_uart_data.Tgc  ),
-    .bus_stall       (uart_mmc_data.Stall),
-    .bus_rsp_ack     (uart_mmc_data.Ack  ),
-    .bus_rsp_err     (uart_mmc_data.Err  ),
-    .bus_rsp_rty     (uart_mmc_data.Rty  ),
-    .bus_rsp_data    (uart_mmc_data.Data ),
-    .bus_rsp_tga     (uart_mmc_data.Tga  ),
-    .bus_rsp_tgd     (uart_mmc_data.Tgd  ),
-    .bus_rsp_tgc     (uart_mmc_data.Tgc  )
-  );               
+  uart uart (
+    .clk(clk),
+    .rst(rst),
+    .IRQ(IRQ[0]),
+    .GND(GPIO_0_01),
+    .TXD(GPIO_0_05),
+    .RXD(GPIO_0_03),
+    .CTS(GPIO_0_07),
+    .RTS(GPIO_0_09),
+    .bus_req(mmc_uart_data),
+    .bus_rsp(uart_mmc_data)
+  );
   
   waveshare_tft_touch_shield shield (
     .clk (FPGA_CLK1_50),
@@ -755,17 +683,14 @@ assign rvfi_csr_minstret_wdata = '0;
     .ARDUINO_IO_15   (ARDUINO_IO_15),
     .ARDUINO_RESET_N (ARDUINO_RESET_N),
   
-    .touchpad_data_flat_i                 (mmc_touchpad_data),  
-    .touchpad_data_flat_o                 (touchpad_mmc_data),   
-                                                                   
-    .display_data_flat_i                (mmc_display_data),  
-    .display_data_flat_o                (display_mmc_data),   
-                                                                   
-    .displaybuff_data_flat_i               (mmc_displaybuff_data),  
-    .displaybuff_data_flat_o               (displaybuff_mmc_data),   
-                                                                   
-    .consolebuff_data_flat_i            (mmc_consolebuff_data),  
-    .consolebuff_data_flat_o            (consolebuff_mmc_data),   
+    .touchpad_data_flat_i              ('0),
+    .touchpad_data_flat_o              (),
+    .display_data_flat_i               ('0),
+    .display_data_flat_o               (),
+    .displaybuff_data_flat_i           ('0),
+    .displaybuff_data_flat_o           (),
+    .consolebuff_data_flat_i           ('0),
+    .consolebuff_data_flat_o           (),
                                                                    
     .sdcard_data_flat_i                 (mmc_sdcard_data),  
     .sdcard_data_flat_o                 (sdcard_mmc_data)    

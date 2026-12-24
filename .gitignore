@@ -6,7 +6,7 @@ incremental_db
 #Formal
 transcript
 
-#SpinalHDL
+#Local tool caches
 .metals
 project
 null
