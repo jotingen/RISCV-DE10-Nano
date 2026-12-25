@@ -45,7 +45,8 @@ module ddr3_fifo (
 	wrclk,
 	wrreq,
 	q,
-	rdempty);
+	rdempty,
+	wrfull);
 
 	input	  aclr;
 	input	[191:0]  data;
@@ -55,6 +56,7 @@ module ddr3_fifo (
 	input	  wrreq;
 	output	[191:0]  q;
 	output	  rdempty;
+	output	  wrfull;
 `ifndef ALTERA_RESERVED_QIS
 // synopsys translate_off
 `endif
@@ -67,6 +69,8 @@ module ddr3_fifo (
 	wire  sub_wire1;
 	wire [191:0] q = sub_wire0[191:0];
 	wire  rdempty = sub_wire1;
+	wire  sub_wire2;
+	wire  wrfull = sub_wire2;
 
 	dcfifo	dcfifo_component (
 				.aclr (aclr),
@@ -81,7 +85,7 @@ module ddr3_fifo (
 				.rdfull (),
 				.rdusedw (),
 				.wrempty (),
-				.wrfull (),
+				.wrfull (sub_wire2),
 				.wrusedw ());
 	defparam
 		dcfifo_component.intended_device_family = "Cyclone V",
@@ -90,7 +94,7 @@ module ddr3_fifo (
 		dcfifo_component.lpm_type = "dcfifo",
 		dcfifo_component.lpm_width = 192,
 		dcfifo_component.lpm_widthu = 2,
-		dcfifo_component.overflow_checking = "OFF",
+		dcfifo_component.overflow_checking = "ON",
 		dcfifo_component.rdsync_delaypipe = 5,
 		dcfifo_component.read_aclr_synch = "ON",
 		dcfifo_component.underflow_checking = "OFF",

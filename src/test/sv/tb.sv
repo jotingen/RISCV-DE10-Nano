@@ -126,7 +126,7 @@ logic           GPIO_1_34;
 logic           GPIO_1_35;
 
 /////////// SOC ///////////
-logic         ddr3_avl_ready;       
+logic         ddr3_avl_waitrequest;       
 logic [25:0]  ddr3_avl_addr;        
 logic         ddr3_avl_rdata_valid; 
 logic [127:0] ddr3_avl_rdata;       
@@ -311,7 +311,7 @@ top dut (
 .GPIO_1_35,
 
 /////////// SOC ///////////
-.ddr3_avl_ready,       
+.ddr3_avl_waitrequest,       
 .ddr3_avl_addr,        
 .ddr3_avl_rdata_valid, 
 .ddr3_avl_rdata,       
@@ -361,7 +361,7 @@ top dut (
 
 ddr3_model ddr3 (
   .clk                  (DDR3_CLK),
-  .ddr3_avl_ready       (ddr3_avl_ready),       
+  .ddr3_avl_waitrequest       (ddr3_avl_waitrequest),       
   .ddr3_avl_addr        (ddr3_avl_addr),        
   .ddr3_avl_rdata_valid (ddr3_avl_rdata_valid), 
   .ddr3_avl_rdata       (ddr3_avl_rdata),       

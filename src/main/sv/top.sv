@@ -286,7 +286,7 @@ output logic           HDMI_TX_VS
 `ifdef SIM
   ,
   input  logic         DDR3_CLK,  //100MHz
-  input  logic         ddr3_avl_ready,       
+  input  logic         ddr3_avl_waitrequest,       
   output logic [25:0]  ddr3_avl_addr,        
   input  logic         ddr3_avl_rdata_valid, 
   input  logic [127:0] ddr3_avl_rdata,       
@@ -398,7 +398,7 @@ wishbone_pkg::bus_rsp_t debug_mmc_data;
 
 `ifndef SIM
 logic         DDR3_CLK;  //100MHz
-logic         ddr3_avl_ready;                  //          	 .avl.waitrequest
+logic         ddr3_avl_waitrequest;            //             .waitrequest
 logic [25:0]  ddr3_avl_addr;                   //             .address
 logic         ddr3_avl_rdata_valid;            //             .readdatavalid
 logic [127:0] ddr3_avl_rdata;                  //             .readdata
@@ -609,7 +609,7 @@ assign rvfi_csr_minstret_wdata = '0;
     .ddr3_clk    (DDR3_CLK),
     .rst         (rst),
   
-    .ddr3_avl_ready         (ddr3_avl_ready),       
+    .ddr3_avl_waitrequest         (ddr3_avl_waitrequest),       
     .ddr3_avl_addr          (ddr3_avl_addr),        
     .ddr3_avl_rdata_valid   (ddr3_avl_rdata_valid), 
     .ddr3_avl_rdata         (ddr3_avl_rdata),       
@@ -741,7 +741,7 @@ assign rvfi_csr_minstret_wdata = '0;
     .ddr3_hps_f2h_sdram0_data_write         (ddr3_avl_write_req),         //                            .write
     .ddr3_hps_f2h_sdram0_data_writedata     (ddr3_avl_wdata),     //                            .writedata
     .ddr3_hps_f2h_sdram0_data_readdatavalid (ddr3_avl_rdata_valid), //                            .readdatavalid
-    .ddr3_hps_f2h_sdram0_data_waitrequest   (ddr3_avl_ready),   //                            .waitrequest
+    .ddr3_hps_f2h_sdram0_data_waitrequest   (ddr3_avl_waitrequest),   //                            .waitrequest
     .ddr3_hps_f2h_sdram0_data_byteenable    (16'hffff),    //                            .byteenable
     .ddr3_hps_f2h_sdram0_data_burstcount    (ddr3_avl_size)     //                            .burstcount
   );

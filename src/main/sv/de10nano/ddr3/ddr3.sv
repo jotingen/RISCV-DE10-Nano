@@ -1,11 +1,17 @@
 import wishbone_pkg::*;
 
-module ddr3 (
+// The Avalon port is the HPS f2h_sdram0 port (via terasic_hps_ddr3), which uses
+// 128-bit word addressing. BASE_WORD offsets the CPU's DDR3 window within the
+// 1GB HPS DDR3; the default (0x2000_0000) keeps it in the upper 512MB, as in
+// Terasic's FPGA-to-HPS-DDR3 demo, away from the HPS boot/Linux region.
+module ddr3 #(
+  parameter logic [25:0] BASE_WORD = 26'h200_0000
+) (
   input  logic           clk,
   input  logic           ddr3_clk,
   input  logic           rst,
 
-  input  logic           ddr3_avl_ready,       
+  input  logic           ddr3_avl_waitrequest,       
   output logic [25:0]    ddr3_avl_addr,        
   input  logic           ddr3_avl_rdata_valid, 
   input  logic [127:0]   ddr3_avl_rdata,       
@@ -61,15 +67,13 @@ logic [127:0] ddr3_fifo_out_wdata_q;
 logic [25:0]  ddr3_fifo_out_addr_q;
 
 logic         ddr3_fifo_out_rdempty;
+logic         ddr3_fifo_out_wrfull;
 logic         ddr3_fifo_out_rdack;
 
-logic         ddr3_avl_wait;
-logic         ddr3_avl_rd;
-logic         ddr3_avl_wr;
 
 logic         ddr3_fifo_in_rdack;
 logic         ddr3_fifo_in_wrreq;
-logic [189:0] ddr3_fifo_in_q;
+logic [127:0] ddr3_fifo_in_q;
 logic         ddr3_fifo_in_empty;
 
 wishbone_pkg::dst_req_t dst_inst_i;
@@ -201,6 +205,12 @@ begin
                   end
                 end
     state_req: begin
+               if(ddr3_fifo_out_wrfull)
+                 begin
+                 state_req <= '1;
+                 end
+               else
+               begin
                ddr3_fifo_out_wrreq <= dst_i.We;
                ddr3_fifo_out_rdreq <= ~dst_i.We;
                ddr3_fifo_out_data  <= dst_i.Data;
@@ -216,6 +226,7 @@ begin
                  begin
                  state_rsp <= '1;
                  end
+               end
                end
     state_rsp: begin
                if(~ddr3_fifo_in_empty )
@@ -290,26 +301,31 @@ end
 
 
 
-logic ddr3_state_idle;
-logic ddr3_state_pulse;
-logic ddr3_state_recieve;
-//Force 3 reads/writes to get accurate data back on the 3rd
-//still not sure why things are off, maybe ddr3 clock is unnnecessary
-logic [1:0] ddr3_cnt;
+// DDR3 clock domain: Avalon-MM master to the HPS f2h_sdram0 port.
+// A command is held until the slave drops waitrequest, which is the cycle it
+// is accepted; exactly one readdatavalid beat (burstcount 1) is returned per
+// accepted read, and readdata is only valid in that cycle.
+logic       ddr3_state_idle;
+logic       ddr3_state_cmd;
+logic       ddr3_state_rdata;
+logic [2:0] ddr3_rst_sync;
+logic       ddr3_rst;
+logic [127:0] ddr3_fifo_in_data;
 
-assign ddr3_avl_wait = ~ddr3_avl_ready;
+always_ff @(posedge ddr3_clk or posedge rst)
+  begin
+  if(rst) ddr3_rst_sync <= '1;
+  else    ddr3_rst_sync <= {ddr3_rst_sync[1:0], 1'b0};
+  end
+assign ddr3_rst = ddr3_rst_sync[2];
+
 always_ff @(posedge ddr3_clk)
   begin
-
   ddr3_state_idle     <= '0;
-  ddr3_state_pulse    <= '0;
-  ddr3_state_recieve <= '0;
+  ddr3_state_cmd      <= '0;
+  ddr3_state_rdata    <= '0;
 
-  ddr3_avl_read_req   <= ddr3_avl_read_req;  
-  ddr3_avl_write_req  <= ddr3_avl_write_req;  
-  ddr3_avl_addr       <= ddr3_avl_addr;
-  ddr3_avl_wdata      <= ddr3_avl_wdata; 
-  ddr3_avl_size       <= 9'd1;   
+  ddr3_avl_size       <= 9'd1;
   ddr3_fifo_out_rdack <= '0;
   ddr3_fifo_in_wrreq  <= '0;
 
@@ -318,68 +334,55 @@ always_ff @(posedge ddr3_clk)
                      if(~ddr3_fifo_out_rdempty)
                        begin
                        ddr3_fifo_out_rdack <= '1;
-                       ddr3_avl_read_req   <= ddr3_fifo_out_rdreq_q;  
-                       ddr3_avl_write_req  <= ddr3_fifo_out_wrreq_q;  
-                       ddr3_avl_addr       <= ddr3_fifo_out_addr_q;
-                       ddr3_avl_wdata      <= ddr3_fifo_out_wdata_q; 
-                       ddr3_cnt            <= '0;
-                       ddr3_state_pulse    <= '1;
+                       ddr3_avl_read_req   <= ddr3_fifo_out_rdreq_q;
+                       ddr3_avl_write_req  <= ddr3_fifo_out_wrreq_q;
+                       ddr3_avl_addr       <= BASE_WORD + {4'd0, ddr3_fifo_out_addr_q[25:4]};
+                       ddr3_avl_wdata      <= ddr3_fifo_out_wdata_q;
+                       ddr3_state_cmd      <= '1;
                        end
                      else
                        begin
                        ddr3_state_idle <= '1;
                        end
                      end
-    ddr3_state_pulse: begin
-                      if(ddr3_cnt == 2) 
+    ddr3_state_cmd: begin
+                    if(~ddr3_avl_waitrequest)
+                      begin
+                      ddr3_avl_read_req  <= '0;
+                      ddr3_avl_write_req <= '0;
+                      if(ddr3_avl_read_req)
+                        ddr3_state_rdata <= '1;
+                      else
+                        ddr3_state_idle  <= '1;
+                      end
+                    else
+                      begin
+                      ddr3_state_cmd <= '1;
+                      end
+                    end
+    ddr3_state_rdata: begin
+                      if(ddr3_avl_rdata_valid)
                         begin
-                        ddr3_cnt <= '0;
-                        ddr3_avl_read_req   <= '0;  
-                        ddr3_avl_write_req  <= '0;  
-                        if(ddr3_avl_read_req)
-                          begin
-                          ddr3_state_recieve <= '1;
-                          end
-                        else
-                          begin
-                          ddr3_state_idle <= '1;
-                          end
+                        ddr3_fifo_in_data  <= ddr3_avl_rdata;
+                        ddr3_fifo_in_wrreq <= '1;
+                        ddr3_state_idle    <= '1;
                         end
                       else
                         begin
-                        ddr3_cnt <= ddr3_cnt + 1;
-                        ddr3_state_pulse <= '1;
+                        ddr3_state_rdata <= '1;
                         end
                       end
-   ddr3_state_recieve: begin
-                       if(ddr3_avl_rdata_valid)
-                         begin
-                         if(ddr3_cnt == 1)
-                           begin
-                           ddr3_fifo_in_wrreq <= '1;
-                           ddr3_state_idle <= '1;
-                           end
-                         else
-                           begin
-                           ddr3_cnt <= ddr3_cnt + 1;
-                           ddr3_state_recieve <= '1;
-                           end
-                         end
-                       else
-                         begin
-                         ddr3_state_recieve <= '1;
-                         end
-                       end
   endcase
 
-  if(rst)
+  if(ddr3_rst)
     begin
-    ddr3_state_idle     <= '1;
-    ddr3_state_pulse    <= '0;
-    ddr3_state_recieve <= '0;
-		ddr3_cnt <= '0;
+    ddr3_state_idle    <= '1;
+    ddr3_state_cmd     <= '0;
+    ddr3_state_rdata   <= '0;
+    ddr3_avl_read_req  <= '0;
+    ddr3_avl_write_req <= '0;
+    ddr3_fifo_in_wrreq <= '0;
     end
-
   end
 
 logic [35:0] ddr3_fifo_out_unused;
@@ -400,21 +403,23 @@ ddr3_fifo ddr3_fifo_out (
               ddr3_fifo_out_rdreq_q,
               ddr3_fifo_out_addr_q,
               ddr3_fifo_out_wdata_q} ),
-  .rdempty ( ddr3_fifo_out_rdempty )
+  .rdempty ( ddr3_fifo_out_rdempty ),
+  .wrfull  ( ddr3_fifo_out_wrfull )
 );
 
-logic [1:0] ddr3_fifo_in_unused;
+logic [63:0] ddr3_fifo_in_unused;
 
 ddr3_fifo ddr3_fifo_in (
   .aclr    ( rst ),
-  .data    ( {64'b0,ddr3_avl_rdata} ),
+  .data    ( {64'b0,ddr3_fifo_in_data} ),
   .rdclk   ( clk ),
   .rdreq   ( ddr3_fifo_in_rdack ),
   .wrclk   ( ddr3_clk ),
   .wrreq   ( ddr3_fifo_in_wrreq ),
   .q       ( {ddr3_fifo_in_unused,
               ddr3_fifo_in_q} ),
-  .rdempty ( ddr3_fifo_in_empty )
+  .rdempty ( ddr3_fifo_in_empty ),
+  .wrfull  ( )
 );
 
 endmodule

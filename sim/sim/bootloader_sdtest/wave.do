@@ -17,7 +17,7 @@ add wave -noupdate -expand -group DDR3 /testrunner/__ts/soc_ut/de10nano/ddr3/ddr
 add wave -noupdate -expand -group DDR3 /testrunner/__ts/soc_ut/de10nano/ddr3/ddr3_avl_rdata
 add wave -noupdate -expand -group DDR3 /testrunner/__ts/soc_ut/de10nano/ddr3/ddr3_avl_rdata_valid
 add wave -noupdate -expand -group DDR3 /testrunner/__ts/soc_ut/de10nano/ddr3/ddr3_avl_read_req
-add wave -noupdate -expand -group DDR3 /testrunner/__ts/soc_ut/de10nano/ddr3/ddr3_avl_ready
+add wave -noupdate -expand -group DDR3 /testrunner/__ts/soc_ut/de10nano/ddr3/ddr3_avl_waitrequest
 add wave -noupdate -expand -group DDR3 /testrunner/__ts/soc_ut/de10nano/ddr3/ddr3_avl_size
 add wave -noupdate -expand -group DDR3 /testrunner/__ts/soc_ut/de10nano/ddr3/ddr3_avl_wait
 add wave -noupdate -expand -group DDR3 /testrunner/__ts/soc_ut/de10nano/ddr3/ddr3_avl_wdata

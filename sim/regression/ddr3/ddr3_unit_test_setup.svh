@@ -10,7 +10,7 @@ svunit_testcase svunit_ut;
 localparam      MEM_CYC_DELAY = 25*20/3;
 localparam      VERBOSE = 0;
 
-logic           ddr3_avl_ready;       
+logic           ddr3_avl_waitrequest;       
 logic [25:0]    ddr3_avl_addr;        
 logic           ddr3_avl_rdata_valid; 
 logic [127:0]   ddr3_avl_rdata;       
@@ -83,12 +83,36 @@ logic                            ddr3_avl_read_req_stgd;
 logic                            ddr3_avl_write_req_stgd;   
 logic [8:0]                      ddr3_avl_size_stgd;
 
+// HPS f2h_sdram0 port behaviour: commands are accepted only while waitrequest
+// is low, at most one read is outstanding, and addresses are 128-bit words
+// offset by the ddr3 BASE_WORD parameter.
+localparam logic [25:0] DDR3_BASE_WORD = 26'h200_0000;
+logic ddr3_avl_accept;
+logic ddr3_avl_rd_pending;
+assign ddr3_avl_accept = (ddr3_avl_read_req | ddr3_avl_write_req) & ~ddr3_avl_waitrequest;
+
 always_ff @(posedge ddr3_clk)
 begin
-  ddr3_avl_addr_dly[0]      <= ddr3_avl_addr;        
+  if(ddr3_avl_accept & ddr3_avl_read_req)
+    ddr3_avl_rd_pending <= '1;
+  else if(ddr3_avl_rdata_valid)
+    ddr3_avl_rd_pending <= '0;
+  ddr3_avl_waitrequest <= (ddr3_avl_accept & ddr3_avl_read_req) |
+                          (ddr3_avl_rd_pending & ~ddr3_avl_rdata_valid) |
+                          ($urandom_range(3,0) == 0);
+  if(ddr3_rst)
+  begin
+    ddr3_avl_rd_pending  <= '0;
+    ddr3_avl_waitrequest <= '1;
+  end
+end
+
+always_ff @(posedge ddr3_clk)
+begin
+  ddr3_avl_addr_dly[0]      <= ddr3_avl_addr - DDR3_BASE_WORD;
   ddr3_avl_wdata_dly[0]     <= ddr3_avl_wdata;       
-  ddr3_avl_read_req_dly[0]  <= ddr3_avl_read_req;    
-  ddr3_avl_write_req_dly[0] <= ddr3_avl_write_req;   
+  ddr3_avl_read_req_dly[0]  <= ddr3_avl_read_req  & ddr3_avl_accept;
+  ddr3_avl_write_req_dly[0] <= ddr3_avl_write_req & ddr3_avl_accept;
   ddr3_avl_size_dly[0]      <= ddr3_avl_size;
   for(int i = 1; i < MEM_CYC_DELAY; i++)
   begin
@@ -120,21 +144,19 @@ end
 
 always_ff @(posedge ddr3_clk)
 begin
-  ddr3_avl_ready       <= '0;
-
   ddr3_avl_rdata_valid <= '0;
   ddr3_avl_rdata       <= '0;
   if(ddr3_avl_read_req_stgd)
   begin
     ddr3_avl_rdata_valid <= '1;
-    ddr3_avl_rdata <= mem_dut.read(ddr3_avl_addr_stgd);
+    ddr3_avl_rdata <= mem_dut.read({ddr3_avl_addr_stgd, 4'd0});
   end
   if(ddr3_avl_write_req_stgd)
   begin
-    mem_dut.write(ddr3_avl_addr_stgd, ddr3_avl_wdata_stgd[127:96], 'h8);
-    mem_dut.write(ddr3_avl_addr_stgd, ddr3_avl_wdata_stgd[95:64] , 'h4);
-    mem_dut.write(ddr3_avl_addr_stgd, ddr3_avl_wdata_stgd[63:32] , 'h2);
-    mem_dut.write(ddr3_avl_addr_stgd, ddr3_avl_wdata_stgd[31:0]  , 'h1);
+    mem_dut.write({ddr3_avl_addr_stgd, 4'd0}, ddr3_avl_wdata_stgd[127:96], 'h8);
+    mem_dut.write({ddr3_avl_addr_stgd, 4'd0}, ddr3_avl_wdata_stgd[95:64] , 'h4);
+    mem_dut.write({ddr3_avl_addr_stgd, 4'd0}, ddr3_avl_wdata_stgd[63:32] , 'h2);
+    mem_dut.write({ddr3_avl_addr_stgd, 4'd0}, ddr3_avl_wdata_stgd[31:0]  , 'h1);
   end
 end
 

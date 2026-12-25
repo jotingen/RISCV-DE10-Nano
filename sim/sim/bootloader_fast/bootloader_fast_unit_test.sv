@@ -161,7 +161,7 @@ module soc_unit_test;
   logic           HDMI_TX_INT;
   logic           HDMI_TX_VS;
 
-  logic           ddr3_avl_ready;       
+  logic           ddr3_avl_waitrequest;       
   logic [25:0]    ddr3_avl_addr;        
   logic           ddr3_avl_rdata_valid; 
   logic [127:0]   ddr3_avl_rdata;       
@@ -345,7 +345,7 @@ module soc_unit_test;
     .HDMI_TX_VS,
     
     .DDR3_CLK (ddr3_clk),
-    .ddr3_avl_ready,       
+    .ddr3_avl_waitrequest,       
     .ddr3_avl_addr,        
     .ddr3_avl_rdata_valid, 
     .ddr3_avl_rdata,       
@@ -391,7 +391,7 @@ module soc_unit_test;
 
 ddr3_model ddr3 (
   .clk                  (ddr3_clk),
-  .ddr3_avl_ready       (ddr3_avl_ready),       
+  .ddr3_avl_waitrequest       (ddr3_avl_waitrequest),       
   .ddr3_avl_addr        (ddr3_avl_addr),        
   .ddr3_avl_rdata_valid (ddr3_avl_rdata_valid), 
   .ddr3_avl_rdata       (ddr3_avl_rdata),       

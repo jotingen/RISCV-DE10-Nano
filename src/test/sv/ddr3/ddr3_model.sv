@@ -1,49 +1,70 @@
-module ddr3_model (
+// Behavioural model of the HPS f2h_sdram0 Avalon-MM port as seen through
+// terasic_hps_ddr3: 128-bit word addressing, a command is accepted only in a
+// cycle where waitrequest is low, at most one read is outstanding (the address
+// span extender uses MAX_PENDING_READS=1), and each accepted read returns
+// exactly one readdatavalid beat. Random waitrequest stalls emulate bridge
+// back-pressure.
+module ddr3_model #(
+  parameter int          LATENCY   = 4,
+  parameter logic [25:0] BASE_WORD = 26'h200_0000
+) (
   input  logic         clk,
 
-  output logic         ddr3_avl_ready,       
-  input  logic [25:0]  ddr3_avl_addr,        
-  output logic         ddr3_avl_rdata_valid, 
-  output logic [127:0] ddr3_avl_rdata,       
-  input  logic [127:0] ddr3_avl_wdata,       
-  input  logic         ddr3_avl_read_req,    
-  input  logic         ddr3_avl_write_req,   
-  input  logic [8:0]   ddr3_avl_size        
+  output logic         ddr3_avl_waitrequest = 1'b1,
+  input  logic [25:0]  ddr3_avl_addr,
+  output logic         ddr3_avl_rdata_valid,
+  output logic [127:0] ddr3_avl_rdata,
+  input  logic [127:0] ddr3_avl_wdata,
+  input  logic         ddr3_avl_read_req,
+  input  logic         ddr3_avl_write_req,
+  input  logic [8:0]   ddr3_avl_size
 );
 
-localparam DELAY = 1;
+logic [127:0] ddr3 [2**22-1:0];
 
-logic          [127:0] ddr3 [2**(26-4)-1:0];
-logic [DELAY:0]        ddr3_avl_rdata_valid_stg; 
-logic [DELAY:0][127:0] ddr3_avl_rdata_stg;       
+logic         rd_pending = '0;
+int unsigned  rd_cnt;
+logic [21:0]  rd_addr;
+logic [25:0]  word;
+logic         accept;
+
+assign word   = ddr3_avl_addr - BASE_WORD;
+assign accept = (ddr3_avl_read_req | ddr3_avl_write_req) & ~ddr3_avl_waitrequest;
 
 always_ff @(posedge clk)
   begin
-  ddr3_avl_ready <= '0;
-  ddr3_avl_rdata_valid_stg[0] <= '0; 
-  ddr3_avl_rdata <= '0;       
+  ddr3_avl_rdata_valid <= '0;
+  ddr3_avl_rdata       <= 'x;
 
-  if(ddr3_avl_read_req) 
+  if(accept)
     begin
-    ddr3_avl_ready <= '0;
-    ddr3_avl_rdata_valid_stg[0] <= '1;
-    ddr3_avl_rdata_stg[0] <= ddr3[ddr3_avl_addr[25:4]];
-    end
-  if(ddr3_avl_write_req) 
-    begin
-    ddr3_avl_ready <= '0;
-    ddr3[ddr3_avl_addr[25:4]] <= ddr3_avl_wdata;
+    assert(ddr3_avl_size == 9'd1) else $error("ddr3_model: burstcount %0d unsupported", ddr3_avl_size);
+    assert(!(ddr3_avl_read_req & ddr3_avl_write_req)) else $error("ddr3_model: read and write asserted together");
+    assert(ddr3_avl_addr >= BASE_WORD && word < 2**22) else $error("ddr3_model: address 0x%07x outside window", ddr3_avl_addr);
     end
 
-  for(int i = 1; i <= DELAY; i++)
-  begin
-    ddr3_avl_rdata_valid_stg[i] <= ddr3_avl_rdata_valid_stg[i-1];
-    ddr3_avl_rdata_stg[i]       <= ddr3_avl_rdata_stg[i-1];     
-  end
-  
-  ddr3_avl_rdata_valid      <= ddr3_avl_rdata_valid_stg[DELAY];
-  ddr3_avl_rdata            <= ddr3_avl_rdata_stg[DELAY];     
-  
+  if(accept & ddr3_avl_write_req)
+    ddr3[word[21:0]] <= ddr3_avl_wdata;
+
+  if(accept & ddr3_avl_read_req)
+    begin
+    rd_pending <= '1;
+    rd_cnt     <= LATENCY;
+    rd_addr    <= word[21:0];
+    end
+  else if(rd_pending)
+    begin
+    if(rd_cnt == 0)
+      begin
+      rd_pending           <= '0;
+      ddr3_avl_rdata_valid <= '1;
+      ddr3_avl_rdata       <= ddr3[rd_addr];
+      end
+    else
+      rd_cnt <= rd_cnt - 1;
+    end
+
+  ddr3_avl_waitrequest <= (accept & ddr3_avl_read_req) | (rd_pending & rd_cnt != 0) | ($urandom_range(3,0) == 0);
   end
 
 endmodule

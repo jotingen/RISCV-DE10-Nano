@@ -40,7 +40,8 @@ module ddr3_fifo (
 	wrclk,
 	wrreq,
 	q,
-	rdempty);
+	rdempty,
+	wrfull);
 
 	input	  aclr;
 	input	[191:0]  data;
@@ -50,6 +51,7 @@ module ddr3_fifo (
 	input	  wrreq;
 	output	[191:0]  q;
 	output	  rdempty;
+	output	  wrfull;
 `ifndef ALTERA_RESERVED_QIS
 // synopsys translate_off
 `endif
