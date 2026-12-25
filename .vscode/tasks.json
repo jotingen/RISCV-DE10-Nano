@@ -3,11 +3,12 @@
 	"tasks": [
 		{
 			"label": "Compile Altera Files",
-			"type": "shell",
+			"type": "process",
 			"options": {
 				"cwd": "${workspaceFolder}"
 			},
-			"command": "perl ${workspaceFolder}/bin/altera_lib_mf.pl ${workspaceFolder}/target/altera_mf C:/intelFPGA_lite/20.1/quartus/eda/sim_lib/altera_mf.v; perl ${workspaceFolder}/bin/altera_lib_lpm.pl ${workspaceFolder}/target/220model C:/intelFPGA_lite/20.1/quartus/eda/sim_lib/220model.v",
+			"command": "python",
+			"args": ["bin\\prepare_verilator_models.py"],
 			"group": "build",
 			"presentation": {
 				"reveal": "always",
@@ -15,16 +16,36 @@
 		},
 		{
 			"label": "Compile",
-			"type": "shell",
+			"type": "process",
 			"group": "build",
+			"options": {
+				"cwd": "${workspaceFolder}",
+				"env": {
+					"VERILATOR_ROOT": "${workspaceFolder}\\target\\verilator-tool\\verilator"
+				}
+			},
+			"presentation": {
+				"reveal": "always",
+			},
+			"command": "${workspaceFolder}\\target\\verilator-tool\\verilator\\bin\\verilator_bin.exe",
+			"args": [
+				"--cc", "--Mdir", "target\\verilator", "--top-module", "top", "+define+SIM",
+				"-Itarget\\220model", "-Itarget\\altera_mf", "-f", "sim\\de10nano.f", "tools\\verilator\\config.vlt"
+			],
+			"dependsOn": ["Compile Altera Files"]
+		},
+		{
+			"label": "Regression",
+			"type": "process",
+			"group": "test",
 			"options": {
 				"cwd": "${workspaceFolder}"
 			},
 			"presentation": {
 				"reveal": "always",
 			},
-			"command": "docker run --rm -v ${workspaceFolder}:/${workspaceFolderBasename} -w /${workspaceFolderBasename} verilator/verilator:latest --cc --Mdir target/verilator --top-module top +define+SIM -Itarget/220model -Itarget/altera_mf -f sim/de10nano.f tools/verilator/config.vlt",
-			"dependsOn": ["Compile Altera Files"]
+			"command": "python",
+			"args": ["bin\\run_svunit.py", "sim\\regression"]
 		},
 		{
 			"label": "Synthesize - Analysis",

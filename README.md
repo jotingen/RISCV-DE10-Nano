@@ -22,9 +22,27 @@ The DE10-Nano uses the [sv-riscv](https://github.com/jotingen/sv-riscv) RV32IMC 
 
 Open `quartus/DE10Nano.qpf` in Quartus to build the FPGA. The checked-in `src/main/sv/top.sv` is the board top; no Scala generation step is needed. The Verilator board build uses `sim/de10nano.f` with `SIM` defined and the Quartus simulation libraries.
 
+The VS Code **Compile Altera Files** task uses Python 3.9+. It finds the Intel models via `QUARTUS_SIM_LIB`, `QUARTUS_ROOTDIR`, or a Quartus or Questa installation on `PATH`. If discovery fails, set `QUARTUS_SIM_LIB` to the directory containing `altera_mf.v` and `220model.v`.
+
+On Windows, install Verilator from the repository root with `python -m pip install --target target\verilator-tool verilator==5.54.0`. The VS Code **Compile** task runs that local executable and generates the board's C++ model in `target\verilator`, without Docker or WSL.
+
 Run `make test-peripherals` with Verilator to exercise the LED, keys, and UART without the Quartus simulation libraries.
 
-The replacement CPU starts at `0x200`. Rebuild the bootloader for this address and use the generated word-addressed `.32.mif` image to initialize FPGA RAM in simulation.
+The replacement CPU starts at `0x200`. The firmware linker scripts place code there, and the build emits word-addressed `.32.mif` images that initialize FPGA RAM in simulation.
+
+### Building firmware
+
+Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/) (`riscv-none-elf-`) or a `riscv32-unknown-elf-` toolchain, GNU `make`, and [SRecord](https://srecord.sourceforge.net/) `srec_cat`, and put them on `PATH`. On Windows, run `make -C programs` from Git Bash so the image pipelines use Git's shell. Output goes to `target/programs`.
+
+### Simulation regressions
+
+`python bin/run_svunit.py [tests or directories]` builds and runs the SVUnit tests with Questa or ModelSim. It finds the simulator through `QUESTA_HOME`, `PATH`, or a standard Intel/Altera install, generates `target/rvfi/riscv_rvfimon.v` from `submodules/riscv-formal` when missing, and writes each test to `target/regressions/...`. The default target is `sim/regression`; use `-w` to log waveforms and `-v` for full output. The Questa FSE license allows one simulator at a time, so compiles run in parallel and simulations run one at a time. The VS Code **Regression** task and `make` in each `sim` directory call the same script. Perl is not required.
+
+### Quartus
+
+Build with Quartus Prime Lite 25.1 Standard: run `quartus_sh --flow compile DE10Nano -c DE10Nano` from `quartus/`, or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The design does not yet meet timing at 50 MHz because the core's single-cycle divider is too slow.
+
+If the checkout is in OneDrive and Quartus reports `Cannot write to directory ... incremental_db`, OneDrive has marked the new folders read-only. Clear the attribute from PowerShell in `quartus/` and rebuild: `Get-ChildItem db,incremental_db -Recurse -Directory -Force | ForEach-Object { attrib -R -P $_.FullName }; attrib -R -P db; attrib -R -P incremental_db`.
 
 Use the tests in `submodules/sv-riscv` for standalone CPU verification. The old CPU formal jobs in `formal/` target the removed implementations and have not been ported. The legacy SoC simulation monitor still exposes six RVFI slots, but only the replacement core's slots carry events and CSR trace fields are not available.
 

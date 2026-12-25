@@ -3,6 +3,7 @@ db
 incremental_db
 /quartus/output/
 *.qws
+*_assignment_defaults.qdf
 
 #Formal
 transcript
@@ -22,3 +23,6 @@ DE10Nano.qpf
 
 #Generated files
 target
+
+#Python
+__pycache__/

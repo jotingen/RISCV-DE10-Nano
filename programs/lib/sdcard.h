@@ -1,6 +1,7 @@
 #ifndef	_SDCARD_H_
 #define _SDCARD_H_
 
+#include <stdint.h>
 #include <stdio.h>
 
 static volatile uint8_t * const SDCARD_DATA_8B = (volatile uint8_t *) 0xC4000200;

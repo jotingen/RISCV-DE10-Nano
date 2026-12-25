@@ -1,9 +1,10 @@
-SVUNIT_INSTALL := ../../svunit
-MODELSIM_INSTALL := ${HOME}/intelFPGA/19.1/modelsim_ase
-PATH := ${SVUNIT_INSTALL}/bin:${MODELSIM_INSTALL}/bin:${PATH}
+# Runs the SVUnit tests in this directory with Questa/ModelSim (see bin/run_svunit.py).
+PYTHON ?= python
 
-
+.PHONY: all
 all:
-	SVUNIT_INSTALL=${SVUNIT_INSTALL} \
-	PATH="${PATH}"                   \
-	runSVUnit -s modelsim -d SIM -d RISCV_FORMAL -r "-wlf sim.wlf"
+	$(PYTHON) ../../../bin/run_svunit.py $(RUN_SVUNIT_ARGS) .
+
+.PHONY: clean
+clean:
+	rm -rf ../../../target/regressions/sim/bootloader_sdtest

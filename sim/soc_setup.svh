@@ -10,10 +10,6 @@ wishbone_monitor ddr3_wb_mon        ;
 wishbone_monitor led_wb_mon         ;
 wishbone_monitor keys_wb_mon        ;
 wishbone_monitor uart_wb_mon        ;
-wishbone_monitor touchpad_wb_mon    ;
-wishbone_monitor display_wb_mon     ;
-wishbone_monitor displaybuff_wb_mon ;
-wishbone_monitor consolebuff_wb_mon ;
 wishbone_monitor sdcard_wb_mon      ;
 wishbone_monitor debug_wb_mon       ;
 ddr3_monitor     ddr3_mon;
@@ -548,18 +544,6 @@ riscv_rvfimon monitor (
     uart_wb_mon                = new();
     uart_wb_mon.name           = "uart_wb_mon";
     uart_wb_mon.verbose        = VERBOSE;
-    touchpad_wb_mon            = new();
-    touchpad_wb_mon.name       = "touchpad_wb_mon";
-    touchpad_wb_mon.verbose    = VERBOSE;
-    display_wb_mon             = new();
-    display_wb_mon.name        = "display_wb_mon";
-    display_wb_mon.verbose     = VERBOSE;
-    displaybuff_wb_mon         = new();
-    displaybuff_wb_mon.name    = "displaybuff_wb_mon";
-    displaybuff_wb_mon.verbose = VERBOSE;
-    consolebuff_wb_mon         = new();
-    consolebuff_wb_mon.name    = "consolebuff_wb_mon";
-    consolebuff_wb_mon.verbose = VERBOSE;
     sdcard_wb_mon              = new();
     sdcard_wb_mon.name         = "sdcard_wb_mon";
     sdcard_wb_mon.verbose      = VERBOSE;
@@ -650,14 +634,6 @@ riscv_rvfimon monitor (
                         .bus_rsp (de10nano.keys_mmc_data));
     uart_wb_mon.monitor(.bus_req (de10nano.mmc_uart_data),
                         .bus_rsp (de10nano.uart_mmc_data));
-    touchpad_wb_mon.monitor(.bus_req (de10nano.mmc_touchpad_data),
-                            .bus_rsp (de10nano.touchpad_mmc_data));
-    display_wb_mon.monitor(.bus_req (de10nano.mmc_display_data),
-                           .bus_rsp (de10nano.display_mmc_data));
-    displaybuff_wb_mon.monitor(.bus_req (de10nano.mmc_displaybuff_data),
-                               .bus_rsp (de10nano.displaybuff_mmc_data));
-    consolebuff_wb_mon.monitor(.bus_req (de10nano.mmc_consolebuff_data),
-                               .bus_rsp (de10nano.consolebuff_mmc_data));
     sdcard_wb_mon.monitor(.bus_req (de10nano.mmc_sdcard_data),
                           .bus_rsp (de10nano.sdcard_mmc_data));
     debug_wb_mon.monitor(.bus_req (de10nano.mmc_debug_data),

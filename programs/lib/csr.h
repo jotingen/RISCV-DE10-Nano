@@ -1,6 +1,7 @@
 #ifndef	_COUNTERS_H_
 #define _COUNTERS_H_
 
+#include <stdint.h>
 #include <stdio.h>
 
 #define CSR_MSTATUS_SD   0x80000000

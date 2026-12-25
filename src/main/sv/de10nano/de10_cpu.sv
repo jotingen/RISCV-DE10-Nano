@@ -24,7 +24,11 @@ module de10_cpu (
     else     mtime <= mtime + 64'd1;
   end
 
-  riscv_top cpu (
+  // Board peripherals (SD-card SPI, DDR3) can stall longer than the core's
+  // default bus watchdog; mmc_wb already answers unmapped addresses.
+  riscv_top #(
+    .BUS_TIMEOUT(0)
+  ) cpu (
     .clock(clk),
     .reset(rst),
     .bus_inst_rsp(cpu_inst_rsp),

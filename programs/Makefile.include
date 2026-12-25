@@ -1,15 +1,15 @@
-#RISC-V Command Prefix
-RV_PREFIX = riscv32-unknown-elf-
+#RISC-V Command Prefix (riscv32-unknown-elf- or the xPack riscv-none-elf- toolchain)
+RV_PREFIX ?= $(if $(shell command -v riscv32-unknown-elf-gcc 2>/dev/null),riscv32-unknown-elf-,riscv-none-elf-)
 #Commands
 GCC       = $(RV_PREFIX)gcc 
 AR        = $(RV_PREFIX)ar
 OBJCOPY   = $(RV_PREFIX)objcopy
 OBJDUMP   = $(RV_PREFIX)objdump
 
-CCFLAGS   = -Wall -Wextra -O0 -mno-fdiv -ffreestanding -nostartfiles  -Triscv32.ld  -mcmodel=medany -mabi=ilp32 -march=rv32imc 
+CCFLAGS   = -std=gnu17 -Wall -Wextra -O0 -mno-fdiv -ffreestanding -nostartfiles  -Triscv32.ld  -mcmodel=medany -mabi=ilp32 -march=rv32imc_zicsr 
 
 ROOTDIR  := $(shell git rev-parse --show-toplevel)
-OUTDIR   := $(ROOTDIR)/output/programs
+OUTDIR   := $(ROOTDIR)/target/programs
 
 rwildcard  = $(foreach d,$(wildcard $1/*),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))            
 FILTER_OUT = $(foreach v,$(2),$(if $(findstring $(1),$(v)),,$(v)))

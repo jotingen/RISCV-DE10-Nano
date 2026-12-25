@@ -79,8 +79,8 @@ module de10_peripherals_tb;
     transfer(KEYS_PORT, 0, 0, 4'b1000, '0, '0);
     transfer(KEYS_PORT, 0, 4, 4'b1000, '0, 32'h0100_0000);
 
-    transfer(UART_PORT, 1, 4, 4'b1111, 32'h1000_0000);
-    transfer(UART_PORT, 0, 4, 4'b1111, '0, 32'h1000_0000);
+    transfer(UART_PORT, 1, 4, 4'b1111, 32'h0F00_0000);
+    transfer(UART_PORT, 0, 4, 4'b1111, '0, 32'h0F00_0000);
     transfer(UART_PORT, 1, 0, 4'b1000, 32'ha700_0000);
     repeat (BAUD) @(negedge clk);
     assert (txd && !irq) else $fatal(1, "UART ignored CTS");

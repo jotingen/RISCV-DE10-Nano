@@ -141,14 +141,21 @@ class rvfi_monitor;
   function logic endLoop(
     );
 
-    if(q_rvfi_insn[0] == 'h0000006f &
-       q_rvfi_insn[1] == 'h0000006f)
+    if(q_rvfi_insn.size() < 2)
+      return '0;
+
+    // Self-loop: "j ." (0x0000006f / c.j 0xa001)
+    if(q_rvfi_pc_wdata[0] == q_rvfi_pc_rdata[0] &
+       q_rvfi_pc_wdata[1] == q_rvfi_pc_rdata[1] &
+       q_rvfi_pc_rdata[0] == q_rvfi_pc_rdata[1])
     begin
       return '1;
     end
 
-    if(q_rvfi_insn[0] == 'h0000a001 &
-       q_rvfi_insn[1] == 'h0000a001)
+    // Idle loop: "nop; j <nop>" (newer GCC emits this for while(1){} at -O0)
+    if((q_rvfi_insn[1] == 'h00000013 | q_rvfi_insn[1] == 'h00000001) &
+       q_rvfi_pc_wdata[0] == q_rvfi_pc_rdata[1] &
+       q_rvfi_pc_wdata[1] == q_rvfi_pc_rdata[0])
     begin
       return '1;
     end

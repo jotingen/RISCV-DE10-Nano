@@ -15,7 +15,9 @@ module keys #(
       {key_meta, key_sync} <= {~KEY, key_meta};
   end
 
-  for (genvar n = 0; n < 2; n++) begin : gen_debounce
+  genvar n;
+  generate
+  for (n = 0; n < 2; n = n + 1) begin : gen_debounce
     debounce #(
       .NDELAY(DEBOUNCE_CYCLES),
       .NBITS($clog2(DEBOUNCE_CYCLES + 1))
@@ -26,6 +28,7 @@ module keys #(
       .odebounce(buttons[n])
     );
   end
+  endgenerate
 
   always_ff @(posedge clk) begin
     bus_rsp <= '0;

@@ -26,7 +26,7 @@ test-peripherals:
 rvfimon: 
 	mkdir -p target/rvfi; \
 	cd submodules/riscv-formal/monitor; \
-	./generate.py -irv32imc -c 6 -a -p riscv_rvfimon  > ../../../target/rvfi/riscv_rvfimon.v
+	python generate.py -irv32imc -c 6 -a -p riscv_rvfimon  > ../../../target/rvfi/riscv_rvfimon.v
 
 #.PHONY: all
 #all: 

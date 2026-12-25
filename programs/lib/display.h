@@ -1,6 +1,7 @@
 #ifndef	_DISPLAY_H_
 #define _DISPLAY_H_
 
+#include <stdint.h>
 #include <stdio.h>
 
 #define PXL_BLACK   (struct display_pixel_t) {0x00,0x00,0x00}

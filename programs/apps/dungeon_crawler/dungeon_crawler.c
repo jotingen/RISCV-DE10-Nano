@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <string.h>
 
 #include "../../lib/utils.h"
 #include "../../lib/printf.h"

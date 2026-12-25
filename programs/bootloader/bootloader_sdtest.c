@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "../lib/csr.h"
+#include "../lib/ddr3.h"
 #include "../lib/display.h"
 #include "../lib/rand.h"
 #include "../lib/sdcard.h"

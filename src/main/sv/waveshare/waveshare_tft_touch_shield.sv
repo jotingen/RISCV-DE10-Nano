@@ -46,25 +46,25 @@ output logic           ARDUINO_IO_13,
 output logic           ARDUINO_IO_14,
 output logic           ARDUINO_IO_15,
 `else
-inout  logic           ARDUINO_IO_00,
-inout  logic           ARDUINO_IO_01,
-inout  logic           ARDUINO_IO_02,
-inout  logic           ARDUINO_IO_03,
-inout  logic           ARDUINO_IO_04,
-inout  logic           ARDUINO_IO_05,
-inout  logic           ARDUINO_IO_06,
-inout  logic           ARDUINO_IO_07,
-inout  logic           ARDUINO_IO_08,
-inout  logic           ARDUINO_IO_09,
-inout  logic           ARDUINO_IO_10,
-inout  logic           ARDUINO_IO_11,
-inout  logic           ARDUINO_IO_12,
-inout  logic           ARDUINO_IO_13,
-inout  logic           ARDUINO_IO_14,
-inout  logic           ARDUINO_IO_15,
+inout  wire            ARDUINO_IO_00,
+inout  wire            ARDUINO_IO_01,
+inout  wire            ARDUINO_IO_02,
+inout  wire            ARDUINO_IO_03,
+inout  wire            ARDUINO_IO_04,
+inout  wire            ARDUINO_IO_05,
+inout  wire            ARDUINO_IO_06,
+inout  wire            ARDUINO_IO_07,
+inout  wire            ARDUINO_IO_08,
+inout  wire            ARDUINO_IO_09,
+inout  wire            ARDUINO_IO_10,
+inout  wire            ARDUINO_IO_11,
+inout  wire            ARDUINO_IO_12,
+inout  wire            ARDUINO_IO_13,
+inout  wire            ARDUINO_IO_14,
+inout  wire            ARDUINO_IO_15,
 `endif
 
-inout  logic           ARDUINO_RESET_N
+inout  wire            ARDUINO_RESET_N
 
 );
 
@@ -129,7 +129,9 @@ assign ARDUINO_IO_08 = LCD_RST;
 assign ARDUINO_IO_09 = LCD_BL;
 assign ARDUINO_IO_10 = LCD_CS;
 assign ARDUINO_IO_11 = MOSI;
+`ifndef SIM
 assign ARDUINO_IO_12 = 'z;
+`endif
 assign ARDUINO_IO_13 = SCLK;
 assign ARDUINO_IO_14 = GND;
 assign ARDUINO_IO_15 = 'z;

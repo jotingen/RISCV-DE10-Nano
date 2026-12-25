@@ -1,6 +1,8 @@
 #ifndef	_RAND_H_
 #define _RAND_H_
 
+#include <stdint.h>
+
        void xorshift(uint32_t * lfsr);
 
 extern void     rand_init(void);

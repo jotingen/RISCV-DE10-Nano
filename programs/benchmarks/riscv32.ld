@@ -8,7 +8,7 @@ __stack = 0x00010000; /*This is the offset that the stack is from the start of m
 
 SECTIONS
 {
-    . = __mem;
+    . = __mem + 0x200; /* sv-riscv reset PC */
     .text : {
         *(.text.init) /* add the instruction from init.s*/
         *(.text) /* add the instructions compiled from hello.c*/

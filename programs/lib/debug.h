@@ -1,6 +1,7 @@
 #ifndef	_DEBUG_H_
 #define _DEBUG_H_
 
+#include <stdint.h>
 #include <stdio.h>
 
 #include "../include/riscv.h"

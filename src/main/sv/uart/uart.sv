@@ -117,13 +117,13 @@ module uart (
       if (tx_pop) begin
         tx_byte <= tx_fifo[tx_rd];
         tx_bit <= '0;
-        tx_timer <= baud - 1'b1;
+        tx_timer <= baud;
         tx_state <= START;
       end
     end else if (tx_timer != 0) begin
       tx_timer <= tx_timer - 1'b1;
     end else begin
-      tx_timer <= baud - 1'b1;
+      tx_timer <= baud;
       case (tx_state)
         START: tx_state <= DATA;
         DATA: begin
@@ -147,15 +147,15 @@ module uart (
     end else begin
       {rx_meta, rx_sync} <= {RXD, rx_meta};
       if (rx_state == IDLE) begin
-        if (!rx_sync && baud > 1) begin
-          rx_timer <= (baud >> 1) - 1'b1;
+        if (!rx_sync && baud != 0) begin
+          rx_timer <= baud >> 1;
           rx_bit <= '0;
           rx_state <= START;
         end
       end else if (rx_timer != 0) begin
         rx_timer <= rx_timer - 1'b1;
       end else begin
-        rx_timer <= baud - 1'b1;
+        rx_timer <= baud;
         case (rx_state)
           START: rx_state <= rx_sync ? IDLE : DATA;
           DATA: begin

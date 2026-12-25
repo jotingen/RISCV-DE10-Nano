@@ -24,7 +24,7 @@ module soc_unit_test;
   `SVTEST(SOC_03_SDCARD)
   cycleCountMax = 2000000;
   cycleCount = 0;
-  $readmemh("../../../../verif/sdcard.txt", sd.flash_mem);
+  $readmemh("../../../../src/test/sv/sdcard.txt", sd.flash_mem);
 
   while(!( cycleCount > cycleCountMax |
            rvfi_mon.endLoop) )
