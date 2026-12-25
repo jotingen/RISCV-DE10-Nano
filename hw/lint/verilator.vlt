@@ -1,0 +1,21 @@
+`verilator_config
+
+//Ignore TIMESCALEMOD
+lint_off -rule TIMESCALEMOD
+
+//Ignore UNOPTFLAT
+lint_off -rule UNOPTFLAT
+
+//Ignore LATCH
+lint_off -rule LATCH
+
+//Disable warnings for quartus files
+lint_off -rule PINMISSING  -file "*/220model/*.v"
+lint_off -rule PINMISSING  -file "*/altera_mf/*.v"
+lint_off -rule WIDTH  -file "*/220model/*.v"
+lint_off -rule WIDTH  -file "*/altera_mf/*.v"
+lint_off -rule MISINDENT -file "*/altera_mf/altera_syncram_derived.v"
+
+// sv-riscv narrows the instruction buffer count after subtracting consumed entries.
+lint_off -rule WIDTH -file "*/sv-riscv/rtl*riscv_ifu.sv" -match "*'count'*"
+lint_off -rule WIDTH -file "*/sv-riscv/rtl*riscv_ifu.sv" -match "*expects 2 bits*"

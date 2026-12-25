@@ -1,18 +1,47 @@
 
 
-# RISCV CPU implemented on an FGPA
+# RISC-V SoC on the DE10-Nano FPGA
 
 ## Playing the Game of Life
 
-![Life](life.gif)
+![Life](docs/life.gif)
 
-## What Why
+## Design overview
 
-Back in college I built a Little Computer 3 that eventually was run on an FPGA and made lights flicker. I work with FPGAs at work and I had the thought one day that it would be interesting to build the LC3 again on an FPGA and make it do something more useful than flicker lights.
- At work I use Quartus to build FPGA designs, and there is a free lite version that I could make use of. It limited the FPGA search to Altera/Intel, but familiarity with the software would make that part of the project easier. After some searching I chose the DE10Nano-Lite since it had a lot of built in things I could try and drive, such as HDMI, GPIO, Shield, DDR3, etc, for a sane amount of money.
- As I was starting to plan out I remembered back to how annoying it was to write in assembly for LC3, and I was not sure if there was a C compiler available for it. So I looked into other architectures. Z80 seemed to have a good library to work from, maybe the 68000 would to. Then I looked into this RISCV thing everyone was talking about, and its instruction set was simple enough at ~40 ops that I could fairly easily get it implemented. Plus there were different feature sets, so in the future I could expand on it (I ended up adding the Mulipliy/Divide instructions pretty early on). Another big plus was that that GCC can compile RISCV code, so I can wright things in C instead of assembly.  
- So far it has paid off for itself with experience of demystifying the magic that goes on between softwae/cpu/devices. I had to learn I2C/SPI interfacing, driving a display chip, reading form SDCards, the Wishbone Bus, etc. 
- The end goal at the moment is, of course, to play Doom on it.
+This project implements a 32-bit RISC-V system-on-chip on the DE10-Nano FPGA. An RV32IMC core uses Wishbone to access on-chip memory, DDR3, and peripherals for serial I/O, display output, GPIO, and SD card access. The system runs bare-metal C programs such as Conway's Game of Life.
+
+Long-term goals are to boot a Linux kernel from an SD card and run Doom using game data stored on the card.
+
+## Repository layout
+
+```
+hw/                 hardware
+  rtl/              board-independent RTL
+    soc/            bus decoder, Wishbone package, RAS (PLIC, SoC RERI)
+    periph/         UART, SD card, SPI, display, GPIO
+    mem/            on-chip memories, DDR3 cache
+    prim/altera/    vendor IP wrappers (a prim/xilinx/ etc. can sit beside it)
+  boards/de10nano/  board top, DDR3 bridge, file lists, Quartus project
+  lint/             Verilator waivers
+dv/                 verification (SVUnit)
+  common/           shared monitors, drivers, models, test data
+  soc/ ddr3/ apps/  SoC, DDR3 and application regressions
+  periph/           Verilator peripheral bench
+sw/                 software
+  common/           crt0, linker scripts, make fragments
+  include/ lib/     headers and the runtime library
+  bootloader/ apps/ benchmarks/
+  tests/onchip/     firmware for the on-chip SoC tests
+  tests/ddr3/       firmware for the DDR3 tests
+third_party/        submodules and vendored code (sv-riscv, riscv-formal, svunit, ...)
+util/               build and test scripts
+docs/               documentation and images
+build/              generated output (ignored)
+```
+
+New boards go in `hw/boards/<board>/` with their own file list and tool project (`make fpga BOARD=<board>`), other languages in `sw/` beside the C code (for example `sw/rust/`), and bootable images such as Linux or Doom in `sw/images/<name>/`. The root `Makefile` is the entry point: `make sw`, `make test`, `make fpga`, `make clean`.
+
+Keep board projects, IP generation inputs, and the generated IP used by builds in Git. Local build products, caches, and Quartus run reports stay out of Git.
 
 ## The System
 
@@ -20,11 +49,11 @@ Back in college I built a Little Computer 3 that eventually was run on an FPGA a
 
 The DE10-Nano uses the [sv-riscv](https://github.com/jotingen/sv-riscv) RV32IMC core over separate instruction and data Wishbone ports. Initialize dependencies with `git submodule update --init --recursive`.
 
-Open `quartus/DE10Nano.qpf` in Quartus to build the FPGA. The checked-in `src/main/sv/top.sv` is the board top; no Scala generation step is needed. The Verilator board build uses `sim/de10nano.f` with `SIM` defined and the Quartus simulation libraries.
+Open `hw/boards/de10nano/quartus/DE10Nano.qpf` in Quartus to build the FPGA. The board top is `hw/boards/de10nano/rtl/top.sv`; no Scala generation step is needed. The Verilator board build uses `hw/boards/de10nano/de10nano.f` with `SIM` defined and the Quartus simulation libraries.
 
 The VS Code **Compile Altera Files** task uses Python 3.9+. It finds the Intel models via `QUARTUS_SIM_LIB`, `QUARTUS_ROOTDIR`, or a Quartus or Questa installation on `PATH`. If discovery fails, set `QUARTUS_SIM_LIB` to the directory containing `altera_mf.v` and `220model.v`.
 
-On Windows, install Verilator from the repository root with `python -m pip install --target target\verilator-tool verilator==5.54.0`. The VS Code **Compile** task runs that local executable and generates the board's C++ model in `target\verilator`, without Docker or WSL.
+On Windows, install Verilator from the repository root with `python -m pip install --target build\verilator-tool verilator==5.54.0`. The VS Code **Compile** task runs that local executable and generates the board's C++ model in `build\verilator`, without Docker or WSL.
 
 Run `make test-peripherals` with Verilator to exercise the LED, keys, and UART without the Quartus simulation libraries.
 
@@ -32,19 +61,19 @@ The replacement CPU starts at `0x200`. The firmware linker scripts place code th
 
 ### Building firmware
 
-Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/) (`riscv-none-elf-`) or a `riscv32-unknown-elf-` toolchain, GNU `make`, and [SRecord](https://srecord.sourceforge.net/) `srec_cat`, and put them on `PATH`. On Windows, run `make -C programs` from Git Bash so the image pipelines use Git's shell. Output goes to `target/programs`.
+Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/) (`riscv-none-elf-`) or a `riscv32-unknown-elf-` toolchain, GNU `make`, and [SRecord](https://srecord.sourceforge.net/) `srec_cat`, and put them on `PATH`. Run `make sw` from the repository root (on Windows, with Git's `usr\bin` on `PATH` so the image pipelines use Git's shell). Output goes to `build/sw`. Each firmware directory picks its linker script from `sw/common/ld` through `LDSCRIPT`.
 
 ### Simulation regressions
 
-`python bin/run_svunit.py [tests or directories]` builds and runs the SVUnit tests with Questa or ModelSim. It finds the simulator through `QUESTA_HOME`, `PATH`, or a standard Intel/Altera install, generates `target/rvfi/riscv_rvfimon.v` from `submodules/riscv-formal` when missing, and writes each test to `target/regressions/...`. The default target is `sim/regression`; use `-w` to log waveforms and `-v` for full output. The Questa FSE license allows one simulator at a time, so compiles run in parallel and simulations run one at a time. The VS Code **Regression** task and `make` in each `sim` directory call the same script. Perl is not required.
+`python util/run_svunit.py [tests or directories]` builds and runs the SVUnit tests with Questa or ModelSim. It finds the simulator through `QUESTA_HOME`, `PATH`, or a standard Intel/Altera install, generates `build/rvfi/riscv_rvfimon.v` from `third_party/riscv-formal` when missing, and writes each test to `build/dv/...`. The default target is `dv` (SoC, DDR3 and application tests); includes are resolved from the repository root and the root is passed as `REPO_ROOT` for run-time data files; use `-w` to log waveforms and `-v` for full output. The Questa FSE license allows one simulator at a time, so compiles run in parallel and simulations run one at a time. The VS Code **Regression** task and `make test` call the same script. Perl is not required.
 
 ### Quartus
 
-Build with Quartus Prime Lite 25.1 Standard: run `quartus_sh --flow compile DE10Nano -c DE10Nano` from `quartus/`, or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The design meets timing at 50 MHz; the core's multiplier (2 cycles) and divider (17 cycles) are multicycle units, described in the [sv-riscv README](submodules/sv-riscv/README.md#multiplier-and-divider).
+Build with Quartus Prime Lite 25.1 Standard: run `make fpga` (or `quartus_sh --flow compile DE10Nano -c DE10Nano` from `hw/boards/de10nano/quartus/`), or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The design meets timing at 50 MHz; the core's multiplier (2 cycles) and divider (17 cycles) are multicycle units, described in the [sv-riscv README](third_party/sv-riscv/README.md#multiplier-and-divider).
 
-If the checkout is in OneDrive and Quartus reports `Cannot write to directory ... incremental_db`, OneDrive has marked the new folders read-only. Clear the attribute from PowerShell in `quartus/` and rebuild: `Get-ChildItem db,incremental_db -Recurse -Directory -Force | ForEach-Object { attrib -R -P $_.FullName }; attrib -R -P db; attrib -R -P incremental_db`.
+If the checkout is in OneDrive and Quartus reports `Cannot write to directory ... incremental_db`, OneDrive has marked the new folders read-only. Clear the attribute from PowerShell in `hw/boards/de10nano/quartus/` and rebuild: `Get-ChildItem db,incremental_db -Recurse -Directory -Force | ForEach-Object { attrib -R -P $_.FullName }; attrib -R -P db; attrib -R -P incremental_db`.
 
-Use the tests in `submodules/sv-riscv` for standalone CPU verification. The old CPU formal jobs in `formal/` target the removed implementations and have not been ported. The legacy SoC simulation monitor still exposes six RVFI slots, but only the replacement core's slots carry events and CSR trace fields are not available.
+Use the tests in `third_party/sv-riscv` for standalone CPU verification. The legacy SoC simulation monitor still exposes six RVFI slots, but only the replacement core's slots carry events and CSR trace fields are not available.
 
 ### Display
 
@@ -64,7 +93,7 @@ DDR3 is reached through the HPS SDRAM controller's FPGA-to-SDRAM Avalon-MM port,
 
 ## Error handling and interrupts
 
-The design reports hardware errors using the conventions a RISC-V Linux system expects: precise exceptions for bad accesses, standard interrupt controllers, and [RERI](https://github.com/riscv-non-isa/riscv-ras-eri) error records for diagnostics. The CPU side, including its RERI bank, trap causes, and record format, is documented in the [sv-riscv README](submodules/sv-riscv/README.md#hardware-error-reporting-reri). This section covers the SoC around it.
+The design reports hardware errors using the conventions a RISC-V Linux system expects: precise exceptions for bad accesses, standard interrupt controllers, and [RERI](https://github.com/riscv-non-isa/riscv-ras-eri) error records for diagnostics. The CPU side, including its RERI bank, trap causes, and record format, is documented in the [sv-riscv README](third_party/sv-riscv/README.md#hardware-error-reporting-reri). This section covers the SoC around it.
 
 ### Error classes
 
@@ -73,7 +102,7 @@ Errors are handled one of two ways, depending on whether an instruction is waiti
 1. **Bad accesses** (an address no device decodes, an unmapped register offset, or an unsupported operation) are terminated with Wishbone `Err`. The core retires the instruction as a precise load, store, or instruction access fault (`mcause` 5, 7 or 1, `mtval` = address) and logs a record in the hart RERI bank. This is what Linux expects: the kernel's fault handler (or a `fixup` entry for `get_user`-style probes) handles it, and a user access produces `SIGSEGV`/`SIGBUS`.
 2. **Device errors** that no instruction consumes (UART overrun, a DDR3 protocol violation, an SD card that never responds) are latched in the device's write-1-to-clear status register where one exists, and also sent as an event to the SoC RERI bank. The bank raises an interrupt through the PLIC, so a driver or error handler can read the record, without the access that discovered it failing.
 
-The address decoder in `mmc_wb.sv` gives `Err` for unmapped addresses (previously it gave `Ack` and `Err` together). The instruction port decoder is built with `EXEC_ONLY`, so fetching from device space also faults.
+The address decoder in `hw/rtl/soc/mmc_wb.sv` gives `Err` for unmapped addresses (previously it gave `Ack` and `Err` together). The instruction port decoder is built with `EXEC_ONLY`, so fetching from device space also faults.
 
 ### Detected device errors
 
@@ -92,17 +121,17 @@ Records use the core's layout: `info_0[39:32]` is the unit, `[47:40]` the site a
 
 ### Interrupts
 
-`soc_sys.sv` contains the platform interrupt and error blocks on the data bus:
+`hw/rtl/soc/ras/soc_sys.sv` contains the platform interrupt and error blocks on the data bus:
 
 - **CLINT** (`0x0200_0000`, sv-riscv `riscv_clint`): `msip` at `+0x0`, `mtimecmp` at `+0x4000`, `mtime` at `+0xBFF8`. `mtime` counts at 50 MHz and also drives the core's `time` CSR.
 - **PLIC** (`0x0C00_0000`, `plic.sv`): SiFive layout (priority at `+4*id`, pending at `+0x1000`, enable at `+0x2000`, threshold at `+0x200000`, claim/complete at `+0x200004`), one M-mode context, 7 sources, priorities 0 to 7. Sources: 1 UART receive; 2, 3 and 4 the hart RERI bank's low, high and platform signals; 5, 6 and 7 the SoC RERI bank's low, high and platform signals.
 - **RERI banks** (`0xC600_0000` hart, `0xC600_1000` SoC; sv-riscv `riscv_reri`). Each bank asserts the signal chosen in its `control_0` (all off at reset) while its record is valid. Clear a record by writing `0x00030000` to `control_0 + 4` (`sinv`/`srdp`) and then complete the PLIC claim.
 
-The UART interrupt now goes through the PLIC, so firmware must enable source 1 (see `programs/apps/regressions/06_uart_interrupt.c`). `programs/apps/regressions/07_ras.c` exercises the whole path: it triggers an access fault, reads the hart record, takes the PLIC interrupt, clears the record, and checks the SoC bank and status registers. `programs/include/riscv.h` defines the register addresses.
+The UART interrupt now goes through the PLIC, so firmware must enable source 1 (see `sw/tests/ddr3/06_uart_interrupt.c`). `sw/tests/ddr3/07_ras.c` exercises the whole path: it triggers an access fault, reads the hart record, takes the PLIC interrupt, clears the record, and checks the SoC bank and status registers. `sw/include/riscv.h` defines the register addresses.
 
 ### Linux
 
-The core is machine-mode only with no MMU, so the target is a NOMMU M-mode kernel (see [Linux requirements](submodules/sv-riscv/README.md#linux-requirements)). The interrupt blocks match the upstream device tree bindings: `riscv,clint0` and `sifive,plic-1.0.0` (`riscv,ndev = <7>`) with `timebase-frequency = <50000000>`. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Remaining gaps:
+The core is machine-mode only with no MMU, so the target is a NOMMU M-mode kernel (see [Linux requirements](third_party/sv-riscv/README.md#linux-requirements)). The interrupt blocks match the upstream device tree bindings: `riscv,clint0` and `sifive,plic-1.0.0` (`riscv,ndev = <7>`) with `timebase-frequency = <50000000>`. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Remaining gaps:
 
 - The UART is custom and has no Linux driver; a 16550-compatible register layout would allow the standard `ns16550a` driver and earlycon.
 - SD data CRC16 is captured but not checked.

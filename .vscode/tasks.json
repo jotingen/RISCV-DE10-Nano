@@ -8,7 +8,7 @@
 				"cwd": "${workspaceFolder}"
 			},
 			"command": "python",
-			"args": ["bin\\prepare_verilator_models.py"],
+			"args": ["util\\prepare_verilator_models.py"],
 			"group": "build",
 			"presentation": {
 				"reveal": "always",
@@ -21,16 +21,16 @@
 			"options": {
 				"cwd": "${workspaceFolder}",
 				"env": {
-					"VERILATOR_ROOT": "${workspaceFolder}\\target\\verilator-tool\\verilator"
+					"VERILATOR_ROOT": "${workspaceFolder}\\build\\verilator-tool\\verilator"
 				}
 			},
 			"presentation": {
 				"reveal": "always",
 			},
-			"command": "${workspaceFolder}\\target\\verilator-tool\\verilator\\bin\\verilator_bin.exe",
+			"command": "${workspaceFolder}\\build\\verilator-tool\\verilator\\bin\\verilator_bin.exe",
 			"args": [
-				"--cc", "--Mdir", "target\\verilator", "--top-module", "top", "+define+SIM",
-				"-Itarget\\220model", "-Itarget\\altera_mf", "-f", "sim\\de10nano.f", "tools\\verilator\\config.vlt"
+				"--cc", "--Mdir", "build\\verilator", "--top-module", "top", "+define+SIM",
+				"-Ibuild\\220model", "-Ibuild\\altera_mf", "-f", "hw\\boards\\de10nano\\de10nano.f", "hw\\lint\\verilator.vlt"
 			],
 			"dependsOn": ["Compile Altera Files"]
 		},
@@ -45,14 +45,14 @@
 				"reveal": "always",
 			},
 			"command": "python",
-			"args": ["bin\\run_svunit.py", "sim\\regression"]
+			"args": ["util\\run_svunit.py", "dv"]
 		},
 		{
 			"label": "Synthesize - Analysis",
 			"type": "shell",
 			"group": "build",
 			"options": {
-				"cwd": "${workspaceFolder}/quartus"
+				"cwd": "${workspaceFolder}/hw/boards/de10nano/quartus"
 			},
 			"presentation": {
 				"reveal": "always",
@@ -65,7 +65,7 @@
 			"type": "shell",
 			"group": "build",
 			"options": {
-				"cwd": "${workspaceFolder}/quartus"
+				"cwd": "${workspaceFolder}/hw/boards/de10nano/quartus"
 			},
 			"presentation": {
 				"reveal": "always",
@@ -78,7 +78,7 @@
 			"type": "shell",
 			"group": "build",
 			"options": {
-				"cwd": "${workspaceFolder}/quartus"
+				"cwd": "${workspaceFolder}/hw/boards/de10nano/quartus"
 			},
 			"presentation": {
 				"reveal": "always",
@@ -91,7 +91,7 @@
 			"type": "shell",
 			"group": "build",
 			"options": {
-				"cwd": "${workspaceFolder}/quartus"
+				"cwd": "${workspaceFolder}/hw/boards/de10nano/quartus"
 			},
 			"presentation": {
 				"reveal": "always",
