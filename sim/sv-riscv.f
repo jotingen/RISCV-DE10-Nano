@@ -13,4 +13,6 @@ submodules/sv-riscv/src/riscv_exu_muldiv.sv
 submodules/sv-riscv/src/riscv_exu_ctl.sv
 submodules/sv-riscv/src/riscv_exu_lsu.sv
 submodules/sv-riscv/src/riscv_wishbone_driver.sv
+submodules/sv-riscv/src/riscv_reri.sv
+submodules/sv-riscv/src/riscv_clint.sv
 src/main/sv/de10nano/de10_cpu.sv

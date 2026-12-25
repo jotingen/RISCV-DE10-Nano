@@ -52,26 +52,18 @@ always_ff @(posedge clk)
   else if(bus_data_i.Stb &
           bus_data_i.Cyc)
     begin
-    case (bus_data_i.Adr[SIZE+2:2])
-      'd0:     begin
-               if (bus_data_i.We & bus_data_i.Sel[0])
-               begin
-                 if(bus_data_i.Data[0])
-                 begin
-                   flushing   <= '1;
-                   flushStart <= '1;
-                 end
-                 else
-                 begin
-                   bus_data_o.Ack <= '1;
-                   bus_data_o.Data      <= '0;
-                 end
-               end
-               end
-      default: begin
-               bus_data_o.Data      <= '0;
-               end
-    endcase
+    // Register 0: writing 1 flushes the cache (acked when done); the board bus
+    // is big-endian, so bit 0 of the word is Data[24] in lane 3. Reads return 0.
+    // Other offsets are unmapped and answered with Err.
+    if (bus_data_i.Adr[31:2] != '0)
+      bus_data_o.Err <= '1;
+    else if (bus_data_i.We & bus_data_i.Sel[3] & bus_data_i.Data[24])
+      begin
+      flushing   <= '1;
+      flushStart <= '1;
+      end
+    else
+      bus_data_o.Ack <= '1;
     end
 
   if(rst)

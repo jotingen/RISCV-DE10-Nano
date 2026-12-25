@@ -444,6 +444,11 @@ assign HDMI_TX_VS  = '0;
 
 wishbone_pkg::bus_req_t cpu_data_req;
 wishbone_pkg::bus_rsp_t cpu_data_rsp;
+wishbone_pkg::bus_req_t mmc_sys_data;
+wishbone_pkg::bus_rsp_t sys_mmc_data;
+riscv_pkg::ras_error_t cpu_ras_error, uart_ras_error, ddr3_ras_error, sdcard_ras_error;
+logic [63:0] mtime;
+logic irq_software, irq_timer, irq_external;
 logic [riscv_pkg::REGISTER_PORTS-1:0] cpu_rvfi_valid;
 riscv_pkg::rvfi_t [riscv_pkg::REGISTER_PORTS-1:0] cpu_rvfi;
 
@@ -462,7 +467,11 @@ end
 de10_cpu riscv (
   .clk(clk),
   .rst(rst),
-  .irq_external(IRQ[0]),
+  .irq_software(irq_software),
+  .irq_timer(irq_timer),
+  .irq_external(irq_external),
+  .mtime(mtime),
+  .ras_error(cpu_ras_error),
   .bus_inst_rsp(mmc_riscv_inst),
   .bus_inst_req(riscv_mmc_inst),
   .bus_data_rsp(cpu_data_rsp),
@@ -529,7 +538,26 @@ assign rvfi_csr_minstret_wmask = '0;
 assign rvfi_csr_minstret_rdata = '0;
 assign rvfi_csr_minstret_wdata = '0;
 
-  mmc_wb mmc_inst (
+  // CLINT, PLIC, and the hart/SoC RERI error banks.
+  soc_sys sys (
+    .clk(clk),
+    .rst(rst),
+    .bus_req(mmc_sys_data),
+    .bus_rsp(sys_mmc_data),
+    .hart_ras_error(cpu_ras_error),
+    .uart_ras_error(uart_ras_error),
+    .ddr3_ras_error(ddr3_ras_error),
+    .sdcard_ras_error(sdcard_ras_error),
+    .uart_irq(IRQ[0]),
+    .mtime(mtime),
+    .irq_software(irq_software),
+    .irq_timer(irq_timer),
+    .irq_external(irq_external)
+  );
+
+  // The instruction bus only decodes executable regions; fetches elsewhere
+  // get Err (an instruction access fault).
+  mmc_wb #(.EXEC_ONLY(1'b1)) mmc_inst (
     .clk         (clk),
     .rst         (rst),
     
@@ -558,7 +586,10 @@ assign rvfi_csr_minstret_wdata = '0;
     .sdcard_mmc_flat_i  ('0),
   
     .mmc_debug_flat_o  (mmc_debug_inst),
-    .debug_mmc_flat_i  (debug_mmc_inst)
+    .debug_mmc_flat_i  (debug_mmc_inst),
+
+    .mmc_sys_flat_o    (),
+    .sys_mmc_flat_i    ('0)
   );
   
   mmc_wb mmc_data (
@@ -590,7 +621,10 @@ assign rvfi_csr_minstret_wdata = '0;
     .sdcard_mmc_flat_i (sdcard_mmc_data),
   
     .mmc_debug_flat_o  (mmc_debug_data),
-    .debug_mmc_flat_i  (debug_mmc_data)
+    .debug_mmc_flat_i  (debug_mmc_data),
+
+    .mmc_sys_flat_o    (mmc_sys_data),
+    .sys_mmc_flat_i    (sys_mmc_data)
   );
   
   mem #(.SIZE(15)) mem (
@@ -625,7 +659,9 @@ assign rvfi_csr_minstret_wdata = '0;
     .bus_inst_flat_o                (ddr3_mmc_inst),   
   
     .bus_data_flat_i                (mmc_ddr3_data),
-    .bus_data_flat_o                (ddr3_mmc_data)
+    .bus_data_flat_o                (ddr3_mmc_data),
+
+    .ras_error                      (ddr3_ras_error)
   );
   
   led led (
@@ -654,7 +690,8 @@ assign rvfi_csr_minstret_wdata = '0;
     .CTS(GPIO_0_07),
     .RTS(GPIO_0_09),
     .bus_req(mmc_uart_data),
-    .bus_rsp(uart_mmc_data)
+    .bus_rsp(uart_mmc_data),
+    .ras_error(uart_ras_error)
   );
   
   waveshare_tft_touch_shield shield (
@@ -696,7 +733,8 @@ assign rvfi_csr_minstret_wdata = '0;
     .consolebuff_data_flat_o           (),
                                                                    
     .sdcard_data_flat_i                 (mmc_sdcard_data),  
-    .sdcard_data_flat_o                 (sdcard_mmc_data)    
+    .sdcard_data_flat_o                 (sdcard_mmc_data),
+    .sdcard_ras_error                   (sdcard_ras_error)
   );
   
   debug #(.SIZE(7)) debug (

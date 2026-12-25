@@ -1,7 +1,11 @@
 module de10_cpu (
   input logic clk,
   input logic rst,
+  input logic irq_software,
+  input logic irq_timer,
   input logic irq_external,
+  input logic [63:0] mtime,
+  output riscv_pkg::ras_error_t ras_error,
   input wishbone_pkg::bus_rsp_t bus_inst_rsp,
   output wishbone_pkg::bus_req_t bus_inst_req,
   input wishbone_pkg::bus_rsp_t bus_data_rsp,
@@ -18,14 +22,9 @@ module de10_cpu (
                          bus_inst_rsp.Data[23:16], bus_inst_rsp.Data[31:24]};
   end
 
-  logic [63:0] mtime;
-  always_ff @(posedge clk) begin
-    if (rst) mtime <= '0;
-    else     mtime <= mtime + 64'd1;
-  end
-
   // Board peripherals (SD-card SPI, DDR3) can stall longer than the core's
-  // default bus watchdog; mmc_wb already answers unmapped addresses.
+  // default bus watchdog; mmc_wb answers unmapped addresses with Err, and every
+  // slave terminates each access, so no bus watchdog is needed.
   riscv_top #(
     .BUS_TIMEOUT(0)
   ) cpu (
@@ -38,11 +37,11 @@ module de10_cpu (
     .bus_inst_fault(),
     .bus_data_fault(),
     .unsupported_instruction(),
-    .irq_software(1'b0),
-    .irq_timer(1'b0),
+    .irq_software(irq_software),
+    .irq_timer(irq_timer),
     .irq_external(irq_external),
     .mtime(mtime),
-    .ras_error(),
+    .ras_error(ras_error),
     .rvfi_valid(rvfi_valid),
     .rvfi(rvfi)
   );

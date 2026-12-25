@@ -1,4 +1,7 @@
 -f sim/sv-riscv.f
+src/main/sv/ras/soc_ras_pkg.sv
+src/main/sv/ras/plic.sv
+src/main/sv/ras/soc_sys.sv
 submodules/mor1kx/rtl/verilog/mor1kx_cache_lru.v
 src/main/sv/common/lru_16.sv
 src/main/sv/common/lru_32.sv

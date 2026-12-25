@@ -23,6 +23,7 @@ wishbone_pkg::bus_req_t bus_inst_i;
 wishbone_pkg::bus_rsp_t bus_inst_o;
 wishbone_pkg::bus_req_t bus_data_i;
 wishbone_pkg::bus_rsp_t bus_data_o;
+riscv_pkg::ras_error_t ras_error;
 
 logic           i_membus_req;
 logic           i_membus_write;

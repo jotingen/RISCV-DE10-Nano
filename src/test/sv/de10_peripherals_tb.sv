@@ -14,6 +14,7 @@ module de10_peripherals_tb;
   logic [7:0] leds;
   logic [1:0] key_n = '1;
   logic txd, cts = 0, rts, irq;
+  riscv_pkg::ras_error_t uart_ras_error;
 
   mmc_wb bus_mux (
     .clk(clk), .rst(rst),
@@ -25,7 +26,8 @@ module de10_peripherals_tb;
     .mmc_ddr3_flat_o(), .ddr3_mmc_flat_i('0),
     .mmc_ddr3cntl_flat_o(), .ddr3cntl_mmc_flat_i('0),
     .mmc_sdcard_flat_o(), .sdcard_mmc_flat_i('0),
-    .mmc_debug_flat_o(), .debug_mmc_flat_i('0)
+    .mmc_debug_flat_o(), .debug_mmc_flat_i('0),
+    .mmc_sys_flat_o(), .sys_mmc_flat_i('0)
   );
 
   led led_dut (
@@ -39,8 +41,19 @@ module de10_peripherals_tb;
   uart uart_dut (
     .clk(clk), .rst(rst), .TXD(txd), .RXD(txd), .CTS(cts), .RTS(rts),
     .GND(), .IRQ(irq),
-    .bus_req(uart_req), .bus_rsp(uart_rsp)
+    .bus_req(uart_req), .bus_rsp(uart_rsp), .ras_error(uart_ras_error)
   );
+
+  // A decode error must terminate with Err alone, never Ack together with Err.
+  task automatic expect_err(logic [31:0] addr);
+    @(negedge clk);
+    req = '{Cyc: 1, Stb: 1, We: 0, Adr: addr, Sel: 4'b1111, default: '0};
+    @(negedge clk);
+    while (!(rsp.Ack || rsp.Err || rsp.Rty)) @(negedge clk);
+    assert (rsp.Err && !rsp.Ack && !rsp.Rty)
+      else $fatal(1, "Expected an Err-only response at %h", addr);
+    req = '0;
+  endtask
 
   task automatic transfer(target_t device, logic write_en, logic [31:0] addr,
                           logic [3:0] lanes, logic [31:0] data,
@@ -100,6 +113,9 @@ module de10_peripherals_tb;
     transfer(UART_PORT, 0, 8, 4'b1000, '0, 32'h0100_0000);
     transfer(UART_PORT, 0, 0, 4'b1000, '0, 32'ha700_0000);
     assert (!irq) else $fatal(1, "UART RX interrupt stuck after reading the FIFO");
+    transfer(UART_PORT, 0, 12, 4'b1000, '0, '0);
+    expect_err(32'hc304_0010);
+    expect_err(32'h3000_0000);
 
     cts = 0;
     repeat (16) transfer(UART_PORT, 1, 0, 4'b1000, 32'ha700_0000);

@@ -95,3 +95,7 @@ derive_clock_uncertainty
 
 
 
+
+# DDR3 error toggles are synchronized into clk (ddr3.sv err_sync1..3)
+set_false_path -to [get_registers {*ddr3|err_sync1[*]}]
+

@@ -1,5 +1,9 @@
 import wishbone_pkg::*;
 
+// Word 7 is a sticky write-1-to-clear status register: bit 0 no R1 response
+// (card absent; the command completes with an all-ones response), bit 1 no data
+// start token (the read completes without data). Both also raise RAS events.
+// Reads of CMD_SEND and unmapped offsets are terminated with Err.
 module sdcard  (
   input  logic clk,
   input  logic rst,
@@ -18,7 +22,9 @@ module sdcard  (
   
   //////////// BUS //////////
   input  logic [$bits(wishbone_pkg::bus_req_t)-1:0] bus_data_flat_i,
-  output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] bus_data_flat_o
+  output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] bus_data_flat_o,
+
+  output riscv_pkg::ras_error_t ras_error
 );
 
 wishbone_pkg::bus_req_t bus_data_i;
@@ -49,7 +55,11 @@ logic [31:0]   rspArrived;
 logic [47:0]   rsp;
 logic          data_capture;
 logic [16-1:0] data;
-logic [8:0]    data_pending_timeout;
+// SPI-mode limits: R1 within 8 bytes (NCR), data token within 100ms. Allow
+// 1024 bit times for R1 and 2^20 (~150ms at the default SCK) for the token.
+logic [9:0]    rsp_pending_timeout;
+logic [19:0]   data_pending_timeout;
+logic [1:0]    status;
 logic [8:0]    data_32b_out;
 
 logic [31:0]   dataIn;
@@ -103,6 +113,9 @@ always_ff @(posedge clk)
   data                 <= data;
   data_32b_out         <= data_32b_out;
   data_pending_timeout <= data_pending_timeout;
+  rsp_pending_timeout  <= rsp_pending_timeout;
+  status               <= status;
+  ras_error            <= '0;
   dataIn               <= dataIn;      
   dataArrived          <= dataArrived; 
   dataOut              <= dataOut;     
@@ -202,6 +215,11 @@ always_ff @(posedge clk)
                               SPIReq                <= '1;
                               state_spi_req         <= '1;
                               end
+                            else
+                              begin
+                              bus_data_o.Err        <= '1;
+                              state_idle            <= '1;
+                              end
                             end
                    //Cmd Lo
                    'h0002:  begin 
@@ -260,8 +278,17 @@ always_ff @(posedge clk)
                             bus_data_o.Data[31:24]     <= bus_data_i.Sel[3] ? rsp[39:32]  : '0;
                             state_idle            <= '1;
                             end
-                   //Data
-                   'b0000_001?_????_??: begin
+                   //Status, write 1 to clear
+                   'h0007:  begin 
+                            if(bus_data_i.We & bus_data_i.Sel[3])
+                              status                <= status & ~bus_data_i.Data[25:24];
+                            bus_data_o.Ack             <= '1;
+                            bus_data_o.Data[31:24]     <= bus_data_i.Sel[3] ? {6'b0, status} : '0;
+                            state_idle            <= '1;
+                            end
+                   //Data: 512-byte block plus CRC/padding (0x200-0x40F)
+                   'b0000_001?_????_??,
+                   'b0000_0100_0000_??: begin
                                     //$display("Reading %03x:%08x",(bus_data_i.Adr - 'h0201)>>2,{mem_array_3[(bus_data_i.Adr - 'h0200)>>2],
                                     //                                                           mem_array_2[(bus_data_i.Adr - 'h0200)>>2],
                                     //                                                           mem_array_1[(bus_data_i.Adr - 'h0200)>>2],
@@ -273,11 +300,7 @@ always_ff @(posedge clk)
                                     bus_data_o.Data[31:24] <= {8{bus_data_i.Sel[3]}} & mem_array_0[(bus_data_i.Adr - 'h0200)>>2];
                                     end
                    default: begin
-                            bus_data_o.Ack      <= '1;
-                            bus_data_o.Data[7:0]       <= bus_data_i.Sel[0] ? bus_data_i.Data[7:0]   : '0;
-                            bus_data_o.Data[15:8]      <= bus_data_i.Sel[1] ? bus_data_i.Data[15:8]  : '0;
-                            bus_data_o.Data[23:16]     <= bus_data_i.Sel[2] ? bus_data_i.Data[23:16] : '0;
-                            bus_data_o.Data[31:24]     <= bus_data_i.Sel[3] ? bus_data_i.Data[31:24] : '0;
+                            bus_data_o.Err      <= '1;
                             state_idle <= '1;
                             end
                  endcase
@@ -305,6 +328,7 @@ always_ff @(posedge clk)
                         CS <= '0;
                         if(bits == 'd0)
                           begin
+                          rsp_pending_timeout  <= '0;
                           state_rsp_pending    <= '1;
 		                      end
                         else
@@ -328,8 +352,26 @@ always_ff @(posedge clk)
                           rsp[0] <= '0;
                           state_rsp_recieved <= '1;
                           end
+                        else if(rsp_pending_timeout == '1)
+                          begin
+                          // MISO idles high with no card, so report the all-ones
+                          // response a floating bus reads as.
+                          rsp        <= '1;
+                          rspArrived <= '1;
+                          CS         <= '1;
+                          SPIDone    <= '1;
+                          status[0]  <= '1;
+                          ras_error  <= soc_ras_pkg::soc_event(riscv_pkg::RAS_UED,
+                                          riscv_pkg::RAS_EC_PROTOCOL_TIMEOUT,
+                                          soc_ras_pkg::UNIT_SDCARD,
+                                          soc_ras_pkg::SITE_SD_RSP_TIMEOUT,
+                                          {10'b0, cmd[45:40]});
+                          state_idle <= '1;
+                          bus_data_o.Ack <= '1;
+                          end
                   			else
                   			  begin
+                          rsp_pending_timeout <= rsp_pending_timeout + 'd1;
                           state_rsp_pending    <= '1;
                           end
                   			end
@@ -378,6 +420,13 @@ always_ff @(posedge clk)
                          data <= {MISO,data[16-1:1]};
                          if(data_pending_timeout == '1)
                            begin
+                             CS          <= '1;
+                             status[1]   <= '1;
+                             ras_error   <= soc_ras_pkg::soc_event(riscv_pkg::RAS_UED,
+                                              riscv_pkg::RAS_EC_PROTOCOL_TIMEOUT,
+                                              soc_ras_pkg::UNIT_SDCARD,
+                                              soc_ras_pkg::SITE_SD_DATA_TIMEOUT,
+                                              {10'b0, cmd[45:40]});
                              SPIDone     <= '1;
                              state_idle <= '1;
                              bus_data_o.Ack  <= '1;
@@ -449,6 +498,9 @@ always_ff @(posedge clk)
     data        <= '1;
     data_32b_out<= '0;
     data_pending_timeout <= '0;
+    rsp_pending_timeout  <= '0;
+    status      <= '0;
+    ras_error   <= '0;
     dataIn      <= '0;
     dataArrived <= '0;
     dataOut     <= '0;

@@ -40,7 +40,7 @@ Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-
 
 ### Quartus
 
-Build with Quartus Prime Lite 25.1 Standard: run `quartus_sh --flow compile DE10Nano -c DE10Nano` from `quartus/`, or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The design does not yet meet timing at 50 MHz because the core's single-cycle divider is too slow.
+Build with Quartus Prime Lite 25.1 Standard: run `quartus_sh --flow compile DE10Nano -c DE10Nano` from `quartus/`, or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The design meets timing at 50 MHz; the core's multiplier (2 cycles) and divider (17 cycles) are multicycle units, described in the [sv-riscv README](submodules/sv-riscv/README.md#multiplier-and-divider).
 
 If the checkout is in OneDrive and Quartus reports `Cannot write to directory ... incremental_db`, OneDrive has marked the new folders read-only. Clear the attribute from PowerShell in `quartus/` and rebuild: `Get-ChildItem db,incremental_db -Recurse -Directory -Force | ForEach-Object { attrib -R -P $_.FullName }; attrib -R -P db; attrib -R -P incremental_db`.
 
@@ -52,7 +52,7 @@ I am using a touch display to give more feedback than just flashing lights. It i
 
 ### UART
 
-The UART has 16-byte transmit and receive FIFOs, RTS/CTS flow control, and a receive interrupt. The data, baud divisor, and receive count registers are at offsets `0x0`, `0x4`, and `0x8`.
+The UART has 16-byte transmit and receive FIFOs, RTS/CTS flow control, and a receive interrupt (PLIC source 1). The data, baud divisor, and receive count registers are at offsets `0x0`, `0x4`, and `0x8`. Offset `0xC` is a write-1-to-clear receive status register: bit 0 overrun (byte dropped because the FIFO was full), bit 1 parity error, bit 2 framing error (stop bit low). Other offsets return a bus error.
 
 ### SDCard
 
@@ -60,7 +60,53 @@ The display shield also has a sdcard port on it, accessed via SPI. I've figured 
 
 ### DDR3
 
-This one has been the most tricky. For this I have to interface with the ARM chip built into the FPGA to get to DDR3. The provided example isnt very complete and is buggy. I've managed to get it working, but there are a lot of unresolved timings. Essentially for each request I drive 3 of them back to back, afterwards they seem to take. More work to do here, but I really needed to get access to memory outside of the FPGA since memory limited in the FPGA
+DDR3 is reached through the HPS SDRAM controller's FPGA-to-SDRAM Avalon-MM port, behind a write-back cache and clock-crossing FIFOs. Requests follow the Avalon `waitrequest` handshake: each read or write is issued once and held until accepted, and reads complete on `readdatavalid`. An earlier version ignored `waitrequest` and compensated by issuing every request three times. Writing 1 to `DDR3CNTL` (`0xC500_0000`) writes back and invalidates the cache.
+
+## Error handling and interrupts
+
+The design reports hardware errors using the conventions a RISC-V Linux system expects: precise exceptions for bad accesses, standard interrupt controllers, and [RERI](https://github.com/riscv-non-isa/riscv-ras-eri) error records for diagnostics. The CPU side, including its RERI bank, trap causes, and record format, is documented in the [sv-riscv README](submodules/sv-riscv/README.md#hardware-error-reporting-reri). This section covers the SoC around it.
+
+### Error classes
+
+Errors are handled one of two ways, depending on whether an instruction is waiting on them:
+
+1. **Bad accesses** (an address no device decodes, an unmapped register offset, or an unsupported operation) are terminated with Wishbone `Err`. The core retires the instruction as a precise load, store, or instruction access fault (`mcause` 5, 7 or 1, `mtval` = address) and logs a record in the hart RERI bank. This is what Linux expects: the kernel's fault handler (or a `fixup` entry for `get_user`-style probes) handles it, and a user access produces `SIGSEGV`/`SIGBUS`.
+2. **Device errors** that no instruction consumes (UART overrun, a DDR3 protocol violation, an SD card that never responds) are latched in the device's write-1-to-clear status register where one exists, and also sent as an event to the SoC RERI bank. The bank raises an interrupt through the PLIC, so a driver or error handler can read the record, without the access that discovered it failing.
+
+The address decoder in `mmc_wb.sv` gives `Err` for unmapped addresses (previously it gave `Ack` and `Err` together). The instruction port decoder is built with `EXEC_ONLY`, so fetching from device space also faults.
+
+### Detected device errors
+
+| Unit | Site | Condition | RERI class, `ec` | Also |
+| --- | --- | --- | --- | --- |
+| 1 UART | 1 | Receive FIFO full, byte dropped (overrun) | UED, 0 (other) | Status bit 0 |
+| 1 UART | 2 | Parity error | UED, 22 (I/O protocol) | Status bit 1 |
+| 1 UART | 3 | Framing error (stop bit low) | UED, 22 | Status bit 2 |
+| 2 DDR3 | 1 | `readdatavalid` with no read outstanding | UED, 23 (protocol state) | |
+| 2 DDR3 | 2 | Read-response FIFO full, beat dropped | UEC, 17 (internal) | |
+| 2 DDR3 | 3 | Illegal controller state (recovered to idle) | UEC, 17 | |
+| 3 SD card | 1 | No R1 response start bit (card absent) | UED, 24 (timeout) | Status bit 0; response reads as `0xFF..`, chip select released |
+| 3 SD card | 2 | No data start token | UED, 24 | Status bit 1; chip select released |
+
+Records use the core's layout: `info_0[39:32]` is the unit, `[47:40]` the site and `[63:48]` a detail field (the received byte for UART errors, the command index for SD timeouts). Unit numbers in the SoC bank are separate from the core's. DDR3 errors are detected in the 150 MHz memory clock domain and brought into the CPU clock domain through a synchronizer.
+
+### Interrupts
+
+`soc_sys.sv` contains the platform interrupt and error blocks on the data bus:
+
+- **CLINT** (`0x0200_0000`, sv-riscv `riscv_clint`): `msip` at `+0x0`, `mtimecmp` at `+0x4000`, `mtime` at `+0xBFF8`. `mtime` counts at 50 MHz and also drives the core's `time` CSR.
+- **PLIC** (`0x0C00_0000`, `plic.sv`): SiFive layout (priority at `+4*id`, pending at `+0x1000`, enable at `+0x2000`, threshold at `+0x200000`, claim/complete at `+0x200004`), one M-mode context, 7 sources, priorities 0 to 7. Sources: 1 UART receive; 2, 3 and 4 the hart RERI bank's low, high and platform signals; 5, 6 and 7 the SoC RERI bank's low, high and platform signals.
+- **RERI banks** (`0xC600_0000` hart, `0xC600_1000` SoC; sv-riscv `riscv_reri`). Each bank asserts the signal chosen in its `control_0` (all off at reset) while its record is valid. Clear a record by writing `0x00030000` to `control_0 + 4` (`sinv`/`srdp`) and then complete the PLIC claim.
+
+The UART interrupt now goes through the PLIC, so firmware must enable source 1 (see `programs/apps/regressions/06_uart_interrupt.c`). `programs/apps/regressions/07_ras.c` exercises the whole path: it triggers an access fault, reads the hart record, takes the PLIC interrupt, clears the record, and checks the SoC bank and status registers. `programs/include/riscv.h` defines the register addresses.
+
+### Linux
+
+The core is machine-mode only with no MMU, so the target is a NOMMU M-mode kernel (see [Linux requirements](submodules/sv-riscv/README.md#linux-requirements)). The interrupt blocks match the upstream device tree bindings: `riscv,clint0` and `sifive,plic-1.0.0` (`riscv,ndev = <7>`) with `timebase-frequency = <50000000>`. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Remaining gaps:
+
+- The UART is custom and has no Linux driver; a 16550-compatible register layout would allow the standard `ns16550a` driver and earlycon.
+- SD data CRC16 is captured but not checked.
+- There is no ECC on DDR3 or on the FPGA memories.
 
 ## TODO:
 
@@ -70,7 +116,7 @@ This one has been the most tricky. For this I have to interface with the ARM chi
  - Out-of-order Execution
  - Decode FAT table
  - Implement Wishbone Bus
- - Interrupts
+ - ~~Interrupts~~ (CLINT and PLIC)
 
 ## Memory map:
 
@@ -86,6 +132,10 @@ This one has been the most tricky. For this I have to interface with the ARM chi
 | UART      | 'hC304_FFFF | 'hC304_0000 |
 | SDCARD    | 'hC400_FFFF | 'hC400_0000 |
 | DDR3 CNTL | 'hC500_FFFF | 'hC500_0000 |
+| CLINT     | 'h0200_FFFF | 'h0200_0000 |
+| PLIC      | 'h0FFF_FFFF | 'h0C00_0000 |
+| RERI hart | 'hC600_0FFF | 'hC600_0000 |
+| RERI SoC  | 'hC600_1FFF | 'hC600_1000 |
 | DEBUG     | 'hD000_FFFF | 'hD000_0000 |
 
 ## Device Register Mapping
@@ -123,8 +173,8 @@ This one has been the most tricky. For this I have to interface with the ARM chi
 |'hC400_0010 | Cmd Rsp Arrived|
 |'hC400_0014 | Cmd Rsp [31:0]|
 |'hC400_0018 | Cmd Rsp [47:32]|
-|'hC400_001C | Data In|
-|'hC400_0020 | Data Out|
+|'hC400_001C | Status (write 1 to clear): [0] response timeout, [1] data token timeout|
+|'hC400_0200 - 'hC400_040F | Data buffer (512-byte block, CRC and padding)|
 
 ## DDR3 Caching
 

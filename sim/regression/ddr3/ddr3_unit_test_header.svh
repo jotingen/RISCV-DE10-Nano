@@ -4,6 +4,9 @@
 `include "../../../src/test/sv/ddr3_clk_and_reset.svh"
 
 `include "../../../src/main/sv/wishbone/wishbone_pkg.sv"
+`include "../../../submodules/sv-riscv/include/riscv_csr_pkg.svh"
+`include "../../../submodules/sv-riscv/include/riscv_pkg.svh"
+`include "../../../src/main/sv/ras/soc_ras_pkg.sv"
 
 `include "../../../submodules/mor1kx/rtl/verilog/mor1kx_cache_lru.v"
 

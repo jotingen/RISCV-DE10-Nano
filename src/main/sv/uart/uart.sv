@@ -1,3 +1,7 @@
+// Registers (word offsets): 0 data, 1 baud divider, 2 RX count, 3 line status.
+// Line status is sticky and write-1-to-clear: bit 0 RX overrun (byte dropped),
+// bit 1 parity error, bit 2 framing error. Each line error also raises a RAS
+// event for the SoC error bank. Unmapped offsets are terminated with Err.
 module uart (
   input logic clk,
   input logic rst,
@@ -8,7 +12,8 @@ module uart (
   output logic RTS,
   output logic IRQ,
   input wishbone_pkg::bus_req_t bus_req,
-  output wishbone_pkg::bus_rsp_t bus_rsp
+  output wishbone_pkg::bus_rsp_t bus_rsp,
+  output riscv_pkg::ras_error_t ras_error
 );
   localparam int FIFO_DEPTH = 16;
   localparam logic [4:0] FIFO_FULL = 5'(FIFO_DEPTH);
@@ -23,7 +28,9 @@ module uart (
   logic rx_meta, rx_sync;
   logic tx_push, tx_pop, rx_push, rx_pop;
   logic bus_access, stalled;
-  logic ack, tga, tgd;
+  logic ack, err, tga, tgd;
+  logic rx_parity_bad, rx_done, rx_overrun, rx_framing;
+  logic [2:0] status;
   logic [3:0] tgc;
   logic [31:0] read_data, bus_word, reg_data;
   uart_state_t tx_state, rx_state;
@@ -31,7 +38,7 @@ module uart (
   // The board bus puts the lowest-addressed byte in lane 3.
   assign bus_word = {bus_req.Data[7:0], bus_req.Data[15:8],
                      bus_req.Data[23:16], bus_req.Data[31:24]};
-  assign bus_rsp = '{Stall: stalled, Ack: ack, Err: 1'b0, Rty: 1'b0,
+  assign bus_rsp = '{Stall: stalled, Ack: ack, Err: err, Rty: 1'b0,
                      Data: read_data, Tga: tga, Tgd: tgd, Tgc: tgc};
   assign stalled = bus_req.Cyc && bus_req.Stb && bus_req.We &&
                    bus_req.Adr[31:2] == 0 && bus_req.Sel[3] && tx_count == FIFO_FULL;
@@ -40,7 +47,10 @@ module uart (
   assign tx_pop = tx_state == IDLE && CTS && baud != 0 && tx_count != 0;
   assign rx_pop = bus_access && !bus_req.We && bus_req.Adr[31:2] == 0 &&
                   bus_req.Sel[3] && rx_count != 0;
-  assign rx_push = rx_state == STOP && rx_timer == 0 && (rx_count != FIFO_FULL || rx_pop);
+  assign rx_done = rx_state == STOP && rx_timer == 0;
+  assign rx_overrun = rx_done && rx_count == FIFO_FULL && !rx_pop;
+  assign rx_framing = rx_done && !rx_sync;
+  assign rx_push = rx_done && !rx_overrun;
 
   assign GND = 1'b0;
   assign RTS = rx_count == FIFO_FULL;
@@ -51,6 +61,7 @@ module uart (
       0: reg_data = rx_count != 0 ? {24'b0, rx_fifo[rx_rd]} : '0;
       1: reg_data = baud;
       2: reg_data = {27'b0, rx_count};
+      3: reg_data = {29'b0, status};
       default: reg_data = '0;
     endcase
     case (tx_state)
@@ -65,10 +76,12 @@ module uart (
     if (rst) begin
       baud <= '0;
       ack <= 1'b0;
+      err <= 1'b0;
       read_data <= '0;
       {tga, tgd, tgc} <= '0;
     end else begin
-      ack <= bus_access;
+      ack <= bus_access && bus_req.Adr[31:2] <= 3;
+      err <= bus_access && bus_req.Adr[31:2] > 3;
       if (bus_access) begin
         {tga, tgd, tgc} <= {bus_req.Tga, bus_req.Tgd, bus_req.Tgc};
         for (int n = 0; n < 4; n++) begin
@@ -77,6 +90,32 @@ module uart (
             baud[8*n +: 8] <= bus_word[8*n +: 8];
         end
       end
+    end
+  end
+
+  always_ff @(posedge clk) begin
+    riscv_pkg::ras_error_t e;
+    e = '0;
+    if (rx_overrun)
+      e = soc_ras_pkg::soc_event(riscv_pkg::RAS_UED, soc_ras_pkg::EC_OTHER,
+        soc_ras_pkg::UNIT_UART, soc_ras_pkg::SITE_UART_OVERRUN, {8'b0, rx_byte});
+    if (rx_done && rx_parity_bad)
+      e = riscv_pkg::ras_merge(e, soc_ras_pkg::soc_event(riscv_pkg::RAS_UED,
+        riscv_pkg::RAS_EC_PROTOCOL_IO, soc_ras_pkg::UNIT_UART,
+        soc_ras_pkg::SITE_UART_PARITY, {8'b0, rx_byte}));
+    if (rx_framing)
+      e = riscv_pkg::ras_merge(e, soc_ras_pkg::soc_event(riscv_pkg::RAS_UED,
+        riscv_pkg::RAS_EC_PROTOCOL_IO, soc_ras_pkg::UNIT_UART,
+        soc_ras_pkg::SITE_UART_FRAMING, {8'b0, rx_byte}));
+    ras_error <= e;
+    if (bus_access && bus_req.We && bus_req.Adr[31:2] == 3 && bus_req.Sel[3])
+      status <= status & ~bus_word[2:0];
+    if (rx_overrun) status[0] <= 1'b1;
+    if (rx_done && rx_parity_bad) status[1] <= 1'b1;
+    if (rx_framing) status[2] <= 1'b1;
+    if (rst) begin
+      status <= '0;
+      ras_error <= '0;
     end
   end
 
@@ -144,6 +183,7 @@ module uart (
       rx_timer <= '0;
       rx_bit <= '0;
       rx_byte <= '0;
+      rx_parity_bad <= 1'b0;
     end else begin
       {rx_meta, rx_sync} <= {RXD, rx_meta};
       if (rx_state == IDLE) begin
@@ -163,7 +203,10 @@ module uart (
             rx_bit <= rx_bit + 1'b1;
             if (rx_bit == 7) rx_state <= PARITY;
           end
-          PARITY: rx_state <= STOP;
+          PARITY: begin
+            rx_parity_bad <= rx_sync != ^rx_byte;  // Even parity, as transmitted
+            rx_state <= STOP;
+          end
           STOP: rx_state <= IDLE;
           default: rx_state <= IDLE;
         endcase

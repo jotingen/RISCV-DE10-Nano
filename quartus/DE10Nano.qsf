@@ -985,7 +985,12 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../submodules/sv-riscv/src/riscv_
 set_global_assignment -name SYSTEMVERILOG_FILE ../submodules/sv-riscv/src/riscv_exu_ctl.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../submodules/sv-riscv/src/riscv_exu_lsu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../submodules/sv-riscv/src/riscv_wishbone_driver.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../submodules/sv-riscv/src/riscv_reri.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../submodules/sv-riscv/src/riscv_clint.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../src/main/sv/de10nano/de10_cpu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../src/main/sv/ras/soc_ras_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../src/main/sv/ras/plic.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../src/main/sv/ras/soc_sys.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../src/main/sv/common/lru_32.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../src/main/sv/common/lru_16.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../src/main/sv/de10nano/ddr3/ddr3.sv

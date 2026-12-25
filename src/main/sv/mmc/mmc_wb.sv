@@ -1,6 +1,11 @@
 import wishbone_pkg::*;
 
-module mmc_wb (
+// Wishbone address decoder. Accesses that match no enabled slave are answered
+// with Err (an access fault in the core). EXEC_ONLY restricts decoding to the
+// executable regions (mem, ddr3, debug) for the instruction bus.
+module mmc_wb #(
+  parameter bit EXEC_ONLY = 1'b0
+) (
 
   input  logic           clk,
   input  logic           rst,
@@ -30,7 +35,10 @@ module mmc_wb (
   input  logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] sdcard_mmc_flat_i,
 
   output logic [$bits(wishbone_pkg::bus_req_t)-1:0] mmc_debug_flat_o,
-  input  logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] debug_mmc_flat_i
+  input  logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] debug_mmc_flat_i,
+
+  output logic [$bits(wishbone_pkg::bus_req_t)-1:0] mmc_sys_flat_o,
+  input  logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] sys_mmc_flat_i
 
 );
   wishbone_pkg::bus_req_t riscv_mmc_i;
@@ -60,6 +68,9 @@ module mmc_wb (
   wishbone_pkg::bus_req_t mmc_debug_o;
   wishbone_pkg::bus_rsp_t debug_mmc_i;
 
+  wishbone_pkg::bus_req_t mmc_sys_o;
+  wishbone_pkg::bus_rsp_t sys_mmc_i;
+
 always_comb
 begin
   riscv_mmc_i         = riscv_mmc_flat_i;
@@ -88,6 +99,9 @@ begin
 
   mmc_debug_flat_o    = mmc_debug_o;
   debug_mmc_i         = debug_mmc_flat_i;
+
+  mmc_sys_flat_o      = mmc_sys_o;
+  sys_mmc_i           = sys_mmc_flat_i;
 end
 
 
@@ -118,6 +132,13 @@ logic [31:0]    DDR3CNTL_ADDR_LO = 'hC500_0000;
 logic [31:0]    DDR3CNTL_ADDR_HI = 'hC500_FFFF;
 logic [31:0]    DEBUG_ADDR_LO    = 'hD000_0000;
 logic [31:0]    DEBUG_ADDR_HI    = 'hD000_07FF;
+// soc_sys decodes these itself: CLINT, PLIC, and the RERI error banks.
+logic [31:0]    CLINT_ADDR_LO    = 'h0200_0000;
+logic [31:0]    CLINT_ADDR_HI    = 'h0200_FFFF;
+logic [31:0]    PLIC_ADDR_LO     = 'h0C00_0000;
+logic [31:0]    PLIC_ADDR_HI     = 'h0FFF_FFFF;
+logic [31:0]    RERI_ADDR_LO     = 'hC600_0000;
+logic [31:0]    RERI_ADDR_HI     = 'hC600_1FFF;
 
 //Instruction counters
 always_ff @(posedge clk)
@@ -153,6 +174,7 @@ always_comb
   mmc_uart_o.Stb   = '0;
   mmc_sdcard_o.Stb = '0;
   mmc_debug_o.Stb = '0;
+  mmc_sys_o.Stb    = '0;
 
   //Generate regs based on memory map
   if(riscv_mmc_i.Adr >= MEM_ADDR_LO &
@@ -167,31 +189,36 @@ always_comb
     mmc_ddr3_o.Stb = riscv_mmc_i.Stb;
     end
 
-  if(riscv_mmc_i.Adr >= DDR3CNTL_ADDR_LO &
+  if(!EXEC_ONLY &
+     riscv_mmc_i.Adr >= DDR3CNTL_ADDR_LO &
      riscv_mmc_i.Adr <= DDR3CNTL_ADDR_HI)
     begin
     mmc_ddr3cntl_o.Stb = riscv_mmc_i.Stb;
     end
 
-  if(riscv_mmc_i.Adr >= LED_ADDR_LO &
+  if(!EXEC_ONLY &
+     riscv_mmc_i.Adr >= LED_ADDR_LO &
      riscv_mmc_i.Adr <= LED_ADDR_HI)
     begin
     mmc_led_o.Stb = riscv_mmc_i.Stb;
     end
 
-  if(riscv_mmc_i.Adr >= KEYS_ADDR_LO &
+  if(!EXEC_ONLY &
+     riscv_mmc_i.Adr >= KEYS_ADDR_LO &
      riscv_mmc_i.Adr <= KEYS_ADDR_HI)
     begin
     mmc_keys_o.Stb = riscv_mmc_i.Stb;
     end
 
-  if(riscv_mmc_i.Adr >= UART_ADDR_LO &
+  if(!EXEC_ONLY &
+     riscv_mmc_i.Adr >= UART_ADDR_LO &
      riscv_mmc_i.Adr <= UART_ADDR_HI)
     begin
     mmc_uart_o.Stb = riscv_mmc_i.Stb;
     end
 
-  if(riscv_mmc_i.Adr >= SDCARD_ADDR_LO &
+  if(!EXEC_ONLY &
+     riscv_mmc_i.Adr >= SDCARD_ADDR_LO &
      riscv_mmc_i.Adr <= SDCARD_ADDR_HI)
     begin
     mmc_sdcard_o.Stb = riscv_mmc_i.Stb;
@@ -201,6 +228,14 @@ always_comb
      riscv_mmc_i.Adr <= DEBUG_ADDR_HI)
     begin
     mmc_debug_o.Stb = riscv_mmc_i.Stb;
+    end
+
+  if(!EXEC_ONLY &
+     ((riscv_mmc_i.Adr >= CLINT_ADDR_LO & riscv_mmc_i.Adr <= CLINT_ADDR_HI) |
+      (riscv_mmc_i.Adr >= PLIC_ADDR_LO  & riscv_mmc_i.Adr <= PLIC_ADDR_HI)  |
+      (riscv_mmc_i.Adr >= RERI_ADDR_LO  & riscv_mmc_i.Adr <= RERI_ADDR_HI)))
+    begin
+    mmc_sys_o.Stb = riscv_mmc_i.Stb;
     end
 
   mmc_mem_o.Adr       = riscv_mmc_i.Adr - MEM_ADDR_LO;
@@ -281,6 +316,15 @@ always_comb
   mmc_debug_o.Tga     = riscv_mmc_i.Tga;
   mmc_debug_o.Tgd     = riscv_mmc_i.Tgd;
   mmc_debug_o.Tgc     = riscv_mmc_i.Tgc;
+
+  mmc_sys_o.Adr       = riscv_mmc_i.Adr;
+  mmc_sys_o.Data      = riscv_mmc_i.Data;
+  mmc_sys_o.We        = riscv_mmc_i.We;
+  mmc_sys_o.Sel       = riscv_mmc_i.Sel;
+  mmc_sys_o.Cyc       = riscv_mmc_i.Cyc;
+  mmc_sys_o.Tga       = riscv_mmc_i.Tga;
+  mmc_sys_o.Tgd       = riscv_mmc_i.Tgd;
+  mmc_sys_o.Tgc       = riscv_mmc_i.Tgc;
   end
 
 //Subsystems to CPU
@@ -423,9 +467,21 @@ always_comb
     mmc_riscv_o.Tgc   = debug_mmc_i.Tgc;
     end
 
+  if(sys_mmc_i.Ack | sys_mmc_i.Err | sys_mmc_i.Rty)
+    begin
+    mmc_riscv_o.Ack   = sys_mmc_i.Ack;
+    mmc_riscv_o.Err   = sys_mmc_i.Err;
+    mmc_riscv_o.Rty   = sys_mmc_i.Rty;
+    mmc_riscv_o.Data  = sys_mmc_i.Data;
+    mmc_riscv_o.Tga   = sys_mmc_i.Tga;
+    mmc_riscv_o.Tgd   = sys_mmc_i.Tgd;
+    mmc_riscv_o.Tgc   = sys_mmc_i.Tgc;
+    end
+
+  // Exactly one termination: Ack together with Err is a Wishbone protocol error.
   if(null_ack)
     begin
-    mmc_riscv_o.Ack   = '1;
+    mmc_riscv_o.Ack   = '0;
     mmc_riscv_o.Stall = '0;
     mmc_riscv_o.Err   = '1;
     mmc_riscv_o.Rty   = '0;
@@ -438,7 +494,7 @@ always_comb
   end
 
 //Null address responder
-//Return ack in next cycle with 0 data if no address match, avoids hang
+//Return Err in the next cycle if no slave matches, avoids a hang
 always_ff @(posedge clk)
   begin
   null_ack <= '0;
@@ -450,7 +506,8 @@ always_ff @(posedge clk)
      ~mmc_keys_o.Stb &
      ~mmc_uart_o.Stb &
      ~mmc_sdcard_o.Stb &
-     ~mmc_debug_o.Stb)
+     ~mmc_debug_o.Stb &
+     ~mmc_sys_o.Stb)
     begin
     null_ack <= '1;
     end

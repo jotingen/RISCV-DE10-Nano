@@ -5,13 +5,19 @@
 #include "../../lib/led.h"
 #include "../../lib/uart.h"
 #include "../../lib/csr.h"
+#include "../../include/riscv.h"
 
 void interrupt_handler(void) __attribute__ ((interrupt));
 void uart_rx_to_tx(void);
 
 
+// The UART RX interrupt is routed through the PLIC: claim, service, complete.
 void interrupt_handler(void) {
-  uart_rx_to_tx();
+  uint32_t id = PLIC_CLAIM;
+  if(id == PLIC_SRC_UART) {
+    uart_rx_to_tx();
+  }
+  PLIC_CLAIM = id;
 }
 
 void uart_rx_to_tx(void) {
@@ -27,6 +33,11 @@ void main(void) {
   mtvec |= ((uint32_t)interrupt_handler & CSR_MTVEC_Base);
   mtvec |= (0x00 & CSR_MTVEC_Mode) ;
   set_mtvec(mtvec);
+
+  //Route the UART RX interrupt to this hart
+  PLIC_PRIORITY(PLIC_SRC_UART) = 1;
+  PLIC_ENABLE = 1 << PLIC_SRC_UART;
+  PLIC_THRESHOLD = 0;
 
   //Set MIE
   uint32_t mstatus_en = 0;

@@ -27,7 +27,10 @@ module ddr3 #(
   output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] bus_inst_flat_o,
 
   input  logic [$bits(wishbone_pkg::bus_req_t)-1:0] bus_data_flat_i,
-  output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] bus_data_flat_o
+  output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] bus_data_flat_o,
+
+  // Avalon protocol/FSM errors, one-cycle events in the clk domain.
+  output riscv_pkg::ras_error_t ras_error
 );
 
 wishbone_pkg::bus_req_t bus_cntl_i;
@@ -311,6 +314,15 @@ logic       ddr3_state_rdata;
 logic [2:0] ddr3_rst_sync;
 logic       ddr3_rst;
 logic [127:0] ddr3_fifo_in_data;
+logic         ddr3_fifo_in_wrfull;
+logic         ddr3_state_bad;
+
+// Exactly one state bit must be set; otherwise no case arm matches and the
+// FSM would stall forever, so it is detected and recovered to idle.
+assign ddr3_state_bad = ~(ddr3_state_idle ^ ddr3_state_cmd ^ ddr3_state_rdata)
+                      | (ddr3_state_idle & ddr3_state_cmd)
+                      | (ddr3_state_idle & ddr3_state_rdata)
+                      | (ddr3_state_cmd & ddr3_state_rdata);
 
 always_ff @(posedge ddr3_clk or posedge rst)
   begin
@@ -374,7 +386,7 @@ always_ff @(posedge ddr3_clk)
                       end
   endcase
 
-  if(ddr3_rst)
+  if(ddr3_rst | ddr3_state_bad)
     begin
     ddr3_state_idle    <= '1;
     ddr3_state_cmd     <= '0;
@@ -383,6 +395,64 @@ always_ff @(posedge ddr3_clk)
     ddr3_avl_write_req <= '0;
     ddr3_fifo_in_wrreq <= '0;
     end
+  end
+
+// Errors are flagged by toggling in the DDR3 domain and synchronized into clk,
+// so no event is lost however the two clocks relate. Bits: 0 readdatavalid with
+// no read outstanding, 1 response FIFO overflow, 2 illegal FSM state.
+logic [2:0] ddr3_err_tgl;
+(* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
+logic [2:0] err_sync1;
+(* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS" *)
+logic [2:0] err_sync2;
+logic [2:0] err_sync3;
+logic [2:0] err_pulse;
+
+always_ff @(posedge ddr3_clk)
+  begin
+  if(ddr3_avl_rdata_valid & ~ddr3_state_rdata)
+    ddr3_err_tgl[0] <= ~ddr3_err_tgl[0];
+  if(ddr3_fifo_in_wrreq & ddr3_fifo_in_wrfull)
+    ddr3_err_tgl[1] <= ~ddr3_err_tgl[1];
+  if(ddr3_state_bad)
+    ddr3_err_tgl[2] <= ~ddr3_err_tgl[2];
+  if(ddr3_rst)
+    ddr3_err_tgl <= '0;
+  end
+
+always_ff @(posedge clk)
+  begin
+  err_sync1 <= ddr3_err_tgl;
+  err_sync2 <= err_sync1;
+  err_sync3 <= err_sync2;
+  if(rst)
+    begin
+    err_sync1 <= '0;
+    err_sync2 <= '0;
+    err_sync3 <= '0;
+    end
+  end
+assign err_pulse = err_sync2 ^ err_sync3;
+
+always_ff @(posedge clk)
+  begin
+  riscv_pkg::ras_error_t e;
+  e = '0;
+  if(err_pulse[0])
+    e = riscv_pkg::ras_merge(e, soc_ras_pkg::soc_event(riscv_pkg::RAS_UED,
+          riscv_pkg::RAS_EC_PROTOCOL_STATE, soc_ras_pkg::UNIT_DDR3,
+          soc_ras_pkg::SITE_DDR3_RDATA, 16'd0));
+  if(err_pulse[1])
+    e = riscv_pkg::ras_merge(e, soc_ras_pkg::soc_event(riscv_pkg::RAS_UEC,
+          riscv_pkg::RAS_EC_INTERNAL, soc_ras_pkg::UNIT_DDR3,
+          soc_ras_pkg::SITE_DDR3_OVERFLOW, 16'd0));
+  if(err_pulse[2])
+    e = riscv_pkg::ras_merge(e, soc_ras_pkg::soc_event(riscv_pkg::RAS_UEC,
+          riscv_pkg::RAS_EC_INTERNAL, soc_ras_pkg::UNIT_DDR3,
+          soc_ras_pkg::SITE_DDR3_STATE, 16'd0));
+  ras_error <= e;
+  if(rst)
+    ras_error <= '0;
   end
 
 logic [35:0] ddr3_fifo_out_unused;
@@ -419,7 +489,7 @@ ddr3_fifo ddr3_fifo_in (
   .q       ( {ddr3_fifo_in_unused,
               ddr3_fifo_in_q} ),
   .rdempty ( ddr3_fifo_in_empty ),
-  .wrfull  ( )
+  .wrfull  ( ddr3_fifo_in_wrfull )
 );
 
 endmodule

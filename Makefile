@@ -17,6 +17,7 @@ test-peripherals:
 	mkdir -p target/peripherals
 	verilator --binary --timing --assert --timescale 1ns/1ps --Mdir target/peripherals \
 	  --top-module de10_peripherals_tb src/main/sv/wishbone/wishbone_pkg.sv \
+	  submodules/sv-riscv/include/riscv_csr_pkg.svh submodules/sv-riscv/include/riscv_pkg.svh src/main/sv/ras/soc_ras_pkg.sv \
 	  src/main/sv/mmc/mmc_wb.sv \
 	  src/main/sv/de10nano/debounce.v src/main/sv/de10nano/keys.sv src/main/sv/de10nano/led.sv \
 	  src/main/sv/uart/uart.sv src/test/sv/de10_peripherals_tb.sv

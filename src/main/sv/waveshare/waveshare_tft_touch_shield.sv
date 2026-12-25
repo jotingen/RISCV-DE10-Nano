@@ -20,6 +20,7 @@ module waveshare_tft_touch_shield (
 
   input  logic [$bits(wishbone_pkg::bus_req_t)-1:0] sdcard_data_flat_i,
   output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] sdcard_data_flat_o,
+  output riscv_pkg::ras_error_t sdcard_ras_error,
 
 //////////// ADC //////////
 output logic           ADC_CONVST,
@@ -212,7 +213,8 @@ sdcard sdcard (
   .MISO    (MISO),
 
   .bus_data_flat_i (sdcard_data_i),  
-  .bus_data_flat_o (sdcard_data_o)    
+  .bus_data_flat_o (sdcard_data_o),
+  .ras_error       (sdcard_ras_error)
 );
 
 spi_arb spi_arb (
