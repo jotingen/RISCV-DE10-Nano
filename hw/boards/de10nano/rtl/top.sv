@@ -410,29 +410,100 @@ logic [8:0]   ddr3_avl_size;                   //             .burstcount
 
 logic [31:0] IRQ;
 
-logic arst;
-logic arst_1;
-logic arst_2;
-logic arst_3;
+// Clock domains:
+//   clk        core, caches, bus, CLINT/PLIC: core_pll from FPGA_CLK1_50
+//   periph_clk UART, shield SPI (display/SD), mtime timebase: FPGA_CLK2_50
+//   DDR3_CLK   DDR3 Avalon port: Qsys PLL from FPGA_CLK1_50
+// Peripheral buses cross through wb_cdc bridges. Reset asserts asynchronously
+// from KEY[0] (the board reset pin is burned out) or PLL unlock, and releases
+// the peripheral domain first and the core last.
+localparam CORE_CLK_FREQ = "68.0 MHz";
 
-always @(posedge clk)
+logic periph_clk;
+logic periph_rst;
+logic core_pll_locked;
+`ifdef SIM
+localparam LOCK_BITS = 2;
+`else
+localparam LOCK_BITS = 10;
+`endif
+logic [LOCK_BITS-1:0] lock_count;
+logic arst; // ARDUINO_RESET_N from the shield, unused
+logic lock_ok;
+logic key_rst;
+
+assign periph_clk = FPGA_CLK2_50;
+
+core_pll #(.OUT_FREQ(CORE_CLK_FREQ)) core_pll (
+  .refclk (FPGA_CLK1_50),
+  .rst    (1'b0),
+  .outclk (clk),
+  .locked (core_pll_locked)
+);
+
+assign key_rst = ~KEY[0];
+
+// The lock must hold for 2**N reference cycles before reset is released.
+logic core_pll_locked_sync;
+bit_sync lock_sync (.clk(periph_clk), .d(core_pll_locked), .q(core_pll_locked_sync));
+always_ff @(posedge periph_clk or posedge key_rst)
   begin
-  //arst_1 <= arst;  //Reset pin got shocked and is burned out, using key0
-  arst_1 <= ~KEY[0];
-  arst_2 <= arst_1;
-  arst_3 <= arst_2;
-  rst    <= arst_3;
-  end  
+  if(key_rst)
+    begin
+    lock_count <= '0;
+    lock_ok    <= '0;
+    end
+  else if(!core_pll_locked_sync)
+    begin
+    lock_count <= '0;
+    lock_ok    <= '0;
+    end
+  else if(!lock_ok)
+    begin
+    lock_count <= lock_count + 1'b1;
+    lock_ok    <= &lock_count;
+    end
+  end
+
+rst_sync #(.STAGES(3)) periph_rst_sync (
+  .clk  (periph_clk),
+  .arst (key_rst | ~lock_ok),
+  .rst  (periph_rst)
+);
+
+rst_sync #(.STAGES(6)) core_rst_sync (
+  .clk  (clk),
+  .arst (key_rst | ~lock_ok | periph_rst),
+  .rst  (rst)
+);
+
+// Peripheral-domain signals that cross into the core.
+riscv_pkg::ras_error_t uart_ras_error_p, sdcard_ras_error_p;
+riscv_pkg::ras_error_t cpu_ras_error, uart_ras_error, ddr3_ras_error, sdcard_ras_error;
+logic uart_irq_p;
+logic mtime_tick;
+
+bit_sync uart_irq_sync (.clk(clk), .d(uart_irq_p), .q(IRQ[0]));
+
+ras_event_cdc uart_ras_cdc (
+  .src_clk(periph_clk), .src_rst(periph_rst), .src_event(uart_ras_error_p),
+  .dst_clk(clk),        .dst_rst(rst),        .dst_event(uart_ras_error)
+);
+
+ras_event_cdc sdcard_ras_cdc (
+  .src_clk(periph_clk), .src_rst(periph_rst), .src_event(sdcard_ras_error_p),
+  .dst_clk(clk),        .dst_rst(rst),        .dst_event(sdcard_ras_error)
+);
+
+// mtime counts at the 50MHz peripheral clock rate (core clock must be >= 50MHz).
+tick_cdc mtime_cdc (
+  .src_clk(periph_clk), .src_rst(periph_rst),
+  .dst_clk(clk),        .dst_rst(rst),
+  .dst_tick(mtime_tick)
+);
 
 //IRQ tmp
 assign IRQ[31:1] = '0;
-  
-//PLL pll (
-//  .inclk0 (FPGA_CLK1_50),
-//  .c0     (clk),
-//  .locked ()
-//);
-assign clk = FPGA_CLK1_50;
 
 
 //HDMI TMP
@@ -446,7 +517,6 @@ wishbone_pkg::bus_req_t cpu_data_req;
 wishbone_pkg::bus_rsp_t cpu_data_rsp;
 wishbone_pkg::bus_req_t mmc_sys_data;
 wishbone_pkg::bus_rsp_t sys_mmc_data;
-riscv_pkg::ras_error_t cpu_ras_error, uart_ras_error, ddr3_ras_error, sdcard_ras_error;
 logic [63:0] mtime;
 logic irq_software, irq_timer, irq_external;
 logic [riscv_pkg::REGISTER_PORTS-1:0] cpu_rvfi_valid;
@@ -549,6 +619,7 @@ assign rvfi_csr_minstret_wdata = '0;
     .ddr3_ras_error(ddr3_ras_error),
     .sdcard_ras_error(sdcard_ras_error),
     .uart_irq(IRQ[0]),
+    .mtime_tick(mtime_tick),
     .mtime(mtime),
     .irq_software(irq_software),
     .irq_timer(irq_timer),
@@ -709,23 +780,41 @@ assign rvfi_csr_minstret_wdata = '0;
     .bus_rsp(keys_mmc_data)
   );
   
+  // UART and the shield (display/SD SPI) run in the peripheral domain.
+  wishbone_pkg::bus_req_t mmc_uart_data_p, mmc_sdcard_data_p;
+  wishbone_pkg::bus_rsp_t uart_mmc_data_p, sdcard_mmc_data_p;
+
+  wb_cdc uart_cdc (
+    .s_clk (clk),        .s_rst (rst),
+    .s_req (mmc_uart_data),   .s_rsp (uart_mmc_data),
+    .m_clk (periph_clk), .m_rst (periph_rst),
+    .m_req (mmc_uart_data_p), .m_rsp (uart_mmc_data_p)
+  );
+
+  wb_cdc sdcard_cdc (
+    .s_clk (clk),        .s_rst (rst),
+    .s_req (mmc_sdcard_data),   .s_rsp (sdcard_mmc_data),
+    .m_clk (periph_clk), .m_rst (periph_rst),
+    .m_req (mmc_sdcard_data_p), .m_rsp (sdcard_mmc_data_p)
+  );
+
   uart uart (
-    .clk(clk),
-    .rst(rst),
-    .IRQ(IRQ[0]),
+    .clk(periph_clk),
+    .rst(periph_rst),
+    .IRQ(uart_irq_p),
     .GND(GPIO_0_01),
     .TXD(GPIO_0_05),
     .RXD(GPIO_0_03),
     .CTS(GPIO_0_07),
     .RTS(GPIO_0_09),
-    .bus_req(mmc_uart_data),
-    .bus_rsp(uart_mmc_data),
-    .ras_error(uart_ras_error)
+    .bus_req(mmc_uart_data_p),
+    .bus_rsp(uart_mmc_data_p),
+    .ras_error(uart_ras_error_p)
   );
   
   waveshare_tft_touch_shield shield (
-    .clk (FPGA_CLK1_50),
-    .rst (rst),
+    .clk (periph_clk),
+    .rst (periph_rst),
   
     .arst (arst),
   
@@ -761,9 +850,9 @@ assign rvfi_csr_minstret_wdata = '0;
     .consolebuff_data_flat_i           ('0),
     .consolebuff_data_flat_o           (),
                                                                    
-    .sdcard_data_flat_i                 (mmc_sdcard_data),  
-    .sdcard_data_flat_o                 (sdcard_mmc_data),
-    .sdcard_ras_error                   (sdcard_ras_error)
+    .sdcard_data_flat_i                 (mmc_sdcard_data_p),  
+    .sdcard_data_flat_o                 (sdcard_mmc_data_p),
+    .sdcard_ras_error                   (sdcard_ras_error_p)
   );
   
   debug #(.SIZE(7)) debug (

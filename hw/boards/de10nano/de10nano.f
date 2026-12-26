@@ -2,6 +2,13 @@
 hw/rtl/soc/ras/soc_ras_pkg.sv
 hw/rtl/soc/ras/plic.sv
 hw/rtl/soc/ras/soc_sys.sv
+hw/rtl/prim/bit_sync.sv
+hw/rtl/prim/rst_sync.sv
+hw/rtl/prim/async_fifo.sv
+hw/rtl/prim/wb_cdc.sv
+hw/rtl/prim/ras_event_cdc.sv
+hw/rtl/prim/tick_cdc.sv
+hw/boards/de10nano/rtl/core_pll.sv
 hw/boards/de10nano/rtl/ddr3/ddr3.sv
 hw/rtl/mem/cache/cache_ram.sv
 hw/rtl/mem/cache/l1_cache.sv

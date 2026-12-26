@@ -18,9 +18,21 @@ uart_monitor     uart_mon;
 uart_driver      uart_dvr;
 
 wire rst_n;
-`CLK_RESET_FIXTURE(20,10)
+// Core clock half-period in 0.5ns units: 15 -> 66.7MHz, close to the 68MHz core
+// PLL. The peripheral clock below is a free-running 50MHz with its own phase.
+`ifndef CORE_CLK_HPERIOD
+  `define CORE_CLK_HPERIOD 15
+`endif
+`CLK_RESET_FIXTURE(`CORE_CLK_HPERIOD,10)
 `DDR3_CLK_RESET_FIXTURE(3,10)
 assign rst_n = ~rst;
+
+localparam PERIPH_CLK_HPERIOD = 20;
+logic periph_clk = 1'b1;
+initial begin
+  #7;
+  forever #(PERIPH_CLK_HPERIOD) periph_clk = ~periph_clk;
+end
 
 localparam      MEM_CYC_DELAY = 25*20/3;
 localparam      VERBOSE = 0;
@@ -224,8 +236,8 @@ assign rvfi_mem_extamo = '0;
 assign KEY[0] = rst_n; //Physical board's reset pin shorted
 top de10nano(
   .FPGA_CLK1_50 (clk),
-  .FPGA_CLK2_50 (clk),
-  .FPGA_CLK3_50 (clk),
+  .FPGA_CLK2_50 (periph_clk),
+  .FPGA_CLK3_50 (periph_clk),
   
   .LED,
   
@@ -648,16 +660,22 @@ riscv_rvfimon monitor (
                      .rvfi_insn              (rvfi_insn),             
                      .rvfi_pc_rdata          (rvfi_pc_rdata),
                      .ddr3                   (ddr3.ddr3));         
-    uart_mon.monitor(.RTS (GPIO_0_09),
-                     .TXD (GPIO_0_05));
-    uart_dvr.drive(.CTS (GPIO_0_07),
-                   .RXD (GPIO_0_03));
     `FAIL_IF(ddr3_mon.fail());
     //Comment out if were getting a ROB error, 
     // real first instruction is printed later
     `FAIL_UNLESS(errcode == '0 || (trapped_retire[1] && errcode < 60000));
     step();
   end
+
+  // The UART pins live in the peripheral clock domain.
+  always @(posedge periph_clk)
+    begin
+    #9;
+    uart_mon.monitor(.RTS (GPIO_0_09),
+                     .TXD (GPIO_0_05));
+    uart_dvr.drive(.CTS (GPIO_0_07),
+                   .RXD (GPIO_0_03));
+    end
 
   initial
     begin

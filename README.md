@@ -71,11 +71,25 @@ Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-
 
 ### Quartus
 
-Build with Quartus Prime Lite 25.1 Standard: run `make fpga` (or `quartus_sh --flow compile DE10Nano -c DE10Nano` from `hw/boards/de10nano/quartus/`), or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The design meets timing at 50 MHz; the core's multiplier (2 cycles) and divider (17 cycles) are multicycle units, described in the [sv-riscv README](third_party/sv-riscv/README.md#multiplier-and-divider).
+Build with Quartus Prime Lite 25.1 Standard: run `make fpga` (or `quartus_sh --flow compile DE10Nano -c DE10Nano` from `hw/boards/de10nano/quartus/`), or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The core clock is set by `CORE_CLK_FREQ` in `top.sv` (see [Clocks and reset](#clocks-and-reset)); the core's multiplier (2 cycles) and divider (17 cycles) are multicycle units, described in the [sv-riscv README](third_party/sv-riscv/README.md#multiplier-and-divider).
 
 If the checkout is in OneDrive and Quartus reports `Cannot write to directory ... incremental_db`, OneDrive has marked the new folders read-only. Clear the attribute from PowerShell in `hw/boards/de10nano/quartus/` and rebuild: `Get-ChildItem db,incremental_db -Recurse -Directory -Force | ForEach-Object { attrib -R -P $_.FullName }; attrib -R -P db; attrib -R -P incremental_db`.
 
 Use the tests in `third_party/sv-riscv` for standalone CPU verification. The legacy SoC simulation monitor still exposes six RVFI slots, but only the replacement core's slots carry events and CSR trace fields are not available.
+
+### Clocks and reset
+
+| Clock | Source | Frequency | Logic |
+| -- | -- | -- | -- |
+| `clk` | `core_pll` from `FPGA_CLK1_50` | 68 MHz (`CORE_CLK_FREQ`) | CPU, caches, on-chip RAM, bus, CLINT, PLIC, LEDs, keys |
+| `periph_clk` | `FPGA_CLK2_50` | 50 MHz | UART, shield SPI (display, SD card), `mtime` timebase |
+| `DDR3_CLK` | Qsys PLL from `FPGA_CLK1_50` | 100 MHz | DDR3 Avalon port |
+
+The UART and SD card buses cross into `periph_clk` through `wb_cdc` bridges (`hw/rtl/prim/`), so peripheral baud rates and SPI clocks do not change with the core clock. Writes through a bridge are posted: they are acknowledged the cycle after they are accepted, and an Err from the peripheral is dropped. Reads wait for the peripheral, about 8 to 11 core cycles, with one read in flight. Peripheral error events, the UART interrupt and the `mtime` tick cross through synchronizers. `mtime` keeps counting at exactly 50 MHz, which requires the core clock to be at least 50 MHz. The three clock groups are declared asynchronous in `DE10Nano.sdc`.
+
+`KEY[0]` or loss of PLL lock asserts reset in both domains at once. Reset is released once the PLL has been locked for 1024 cycles of `periph_clk`: the peripheral domain comes out of reset 3 cycles later and the core domain after a further 6 core cycles, so the bridges are ready before the CPU fetches its first instruction.
+
+Simulation drives the core at 66.7 MHz and the peripheral clock at 50 MHz with an unrelated phase. Define `CORE_CLK_HPERIOD` (half-period in 0.5 ns units; default 15) to run the SoC tests at another core speed.
 
 ### Display
 
@@ -101,7 +115,21 @@ The caches (`hw/rtl/mem/cache/`) use M10K block RAM and 16-byte lines:
 | L1D | 8 KB | direct-mapped, write-back, write-allocate, byte writes |
 | L2 | 256 KB | unified, 4-way, pseudo-LRU, write-back |
 
-`cache_hier` connects the L1s to the L2, and the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 150 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8�16x range. The whole design uses 20% of the ALMs and 64% of the M10K blocks, and meets timing.
+`cache_hier` connects the L1s to the L2, and the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 100 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8–16x range. The whole design uses 23% of the ALMs and 64% of the M10K blocks, and meets timing with the core at 68 MHz (worst-corner Fmax 70.1 MHz).
+
+Load latency in core cycles, from the cycle the CPU presents the request to the cycle its Ack is visible, read from the cache state machines (each level spends one cycle reading its RAMs and one comparing tags):
+
+| Case | Cycles | At 68 MHz |
+| -- | -- | -- |
+| L1 hit (best case) | 2 | 29 ns |
+| L1 miss, L2 hit | 5 | 74 ns |
+| L1 miss with a dirty L1D victim, L2 hit | 8 | 118 ns |
+| L2 miss (estimate: DDR3 clock crossing both ways plus the HPS controller's read latency) | 22–32 | 320–470 ns |
+| L2 miss with a dirty L2 victim | add 4–6 | add 60–90 ns |
+| UART or SD card register read through `wb_cdc` | 8–11 | 120–160 ns |
+| UART or SD card register write (posted) | 2 | 29 ns |
+
+The L1s accept one request every two cycles, so back-to-back hits cost 2 cycles each. With typical hit rates (about 95% in the 8 KB L1s and 90% of L1 misses hitting in the L2) the average access is about 2 + 0.05 × (3 + 0.1 × 25) ≈ 2.3 cycles. The `dv/ddr3` random-traffic tests in the next section, which use a small simulated DDR3 latency, average 3.0 to 5.9 cycles per access because their random addresses miss far more often than real code. In simulation each DDR3 miss takes about 300 core cycles, because the DDR3 model is slow; this only affects simulation time.
 
 ## Error handling and interrupts
 
@@ -129,7 +157,7 @@ The address decoder in `hw/rtl/soc/mmc_wb.sv` gives `Err` for unmapped addresses
 | 3 SD card | 1 | No R1 response start bit (card absent) | UED, 24 (timeout) | Status bit 0; response reads as `0xFF..`, chip select released |
 | 3 SD card | 2 | No data start token | UED, 24 | Status bit 1; chip select released |
 
-Records use the core's layout: `info_0[39:32]` is the unit, `[47:40]` the site and `[63:48]` a detail field (the received byte for UART errors, the command index for SD timeouts). Unit numbers in the SoC bank are separate from the core's. DDR3 errors are detected in the 150 MHz memory clock domain and brought into the CPU clock domain through a synchronizer.
+Records use the core's layout: `info_0[39:32]` is the unit, `[47:40]` the site and `[63:48]` a detail field (the received byte for UART errors, the command index for SD timeouts). Unit numbers in the SoC bank are separate from the core's. DDR3 errors are detected in the 100 MHz memory clock domain and brought into the CPU clock domain through a synchronizer.
 
 ### Interrupts
 
@@ -186,6 +214,7 @@ The core is machine-mode only with no MMU, so the target is a NOMMU M-mode kerne
 |'hC200_0000 | NoOp|
 |'hC200_0004 | Cmd|
 |'hC200_0008 | Data|
+|'hC200_000C | SPI SCK half-period in `periph_clk` cycles [7:0], 0 treated as 1 (reset 2: 12.5 MHz; 1: 25 MHz)|
 |'hC200_0100 | Text Clear|
 |'hC200_0104 | Text Cursor [23:16]-X [15:8]-Y|
 |'hC200_0108 | Text Put                       [7:0]-Char|
@@ -215,6 +244,7 @@ The core is machine-mode only with no MMU, so the target is a NOMMU M-mode kerne
 |'hC400_0014 | Cmd Rsp [31:0]|
 |'hC400_0018 | Cmd Rsp [47:32]|
 |'hC400_001C | Status (write 1 to clear): [0] response timeout, [1] data token timeout|
+|'hC400_0020 | SPI SCK divider [15:0]: SCK = 50 MHz / (divider + 1), reset 6 (about 7.1 MHz). Use about 124 (400 kHz) during card initialization|
 |'hC400_0200 - 'hC400_040F | Data buffer (512-byte block, CRC and padding)|
 
 ## DDR3 Caching

@@ -42,6 +42,7 @@ logic [15:0] data;
 logic       rdy;
 
 logic fifo_full;
+logic [7:0] sck_half;
 logic pending_cmd;
 logic pending_data;
 
@@ -94,6 +95,12 @@ always_ff @(posedge clk)
                    bus_data_o.Data    <= '0;
                    end
                  end
+        // SCK half period in clk cycles; reset 2 (clk/4)
+        'h3: begin
+                 sck_half       <= bus_data_i.Data[7:0];
+                 bus_data_o.Ack <= '1;
+                 bus_data_o.Data    <= '0;
+                 end
         default: begin
                  bus_data_o.Ack <= '1;
                  bus_data_o.Data    <= '0;
@@ -129,6 +136,9 @@ always_ff @(posedge clk)
       bus_data_o.Data    <= '0;
       end
     end
+
+  if(rst)
+    sck_half <= 8'd2;
   end
 
 fifo	fifo (
@@ -150,6 +160,7 @@ fifo	fifo (
 ILI9486_clk sck (
   .clk (clk),
   .rst (rst),
+  .half (sck_half),
   
   .SCK_clk (SCK_clk),
   .SCK (SCK)

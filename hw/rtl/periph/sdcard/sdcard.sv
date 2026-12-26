@@ -3,6 +3,7 @@ import wishbone_pkg::*;
 // Word 7 is a sticky write-1-to-clear status register: bit 0 no R1 response
 // (card absent; the command completes with an all-ones response), bit 1 no data
 // start token (the read completes without data). Both also raise RAS events.
+// Word 8 is the SCK divider (period = value+1 clk cycles, reset 6).
 // Reads of CMD_SEND and unmapped offsets are terminated with Err.
 module sdcard  (
   input  logic clk,
@@ -35,7 +36,8 @@ begin
   bus_data_flat_o = bus_data_o;
 end
 
-parameter SDCARD_PERIOD = 6;//Trying faster  125;
+// Reset value of the SCK divider (word 8): 6 gives 50MHz/7 = ~7.1MHz.
+parameter SDCARD_PERIOD = 6;
 
 parameter R1_BITS  = 1*8;
 parameter R1B_BITS = 1*8;
@@ -44,6 +46,7 @@ parameter R3_BITS  = 5*8;
 parameter R7_BITS  = 5*8;
 
 logic [15:0]   sck_cnt;
+logic [15:0]   sck_div;
 logic          sck_put;
 
 logic  [12:0]  bits;
@@ -286,6 +289,18 @@ always_ff @(posedge clk)
                             bus_data_o.Data[31:24]     <= bus_data_i.Sel[3] ? {6'b0, status} : '0;
                             state_idle            <= '1;
                             end
+                   //SCK divider: SCK period is sck_div+1 clk cycles (sck_div >= 1)
+                   'h0008:  begin
+                            if(bus_data_i.We)
+                              begin
+                              sck_div[7:0]          <= bus_data_i.Sel[3] ? bus_data_i.Data[31:24] : sck_div[7:0];
+                              sck_div[15:8]         <= bus_data_i.Sel[2] ? bus_data_i.Data[23:16] : sck_div[15:8];
+                              end
+                            bus_data_o.Ack             <= '1;
+                            bus_data_o.Data[23:16]     <= bus_data_i.Sel[2] ? sck_div[15:8] : '0;
+                            bus_data_o.Data[31:24]     <= bus_data_i.Sel[3] ? sck_div[7:0]  : '0;
+                            state_idle            <= '1;
+                            end
                    //Data: 512-byte block plus CRC/padding (0x200-0x40F)
                    'b0000_001?_????_??,
                    'b0000_0100_0000_??: begin
@@ -506,10 +521,16 @@ always_ff @(posedge clk)
     dataOut     <= '0;
 
     data_in_fifo_wrndx <= '0;
+    sck_div     <= 16'(SDCARD_PERIOD);
     end
   end
 
 //Clock signal
+logic [15:0] sck_div_lo, sck_div_hi;
+logic [17:0] sck_div_x3;
+assign sck_div_x3 = {2'b0, sck_div} + {1'b0, sck_div, 1'b0};
+assign sck_div_lo = sck_div >> 2;
+assign sck_div_hi = sck_div_x3[17:2];
 always_ff @(posedge clk)
   begin
   sck_put <= '0;
@@ -521,7 +542,7 @@ always_ff @(posedge clk)
     end
   else
     begin
-    if(sck_cnt >= SDCARD_PERIOD*1/4 && sck_cnt <= SDCARD_PERIOD*3/4)
+    if(sck_cnt >= sck_div_lo && sck_cnt <= sck_div_hi)
       begin 
       SCK <= '1;
       end
@@ -529,7 +550,7 @@ always_ff @(posedge clk)
       begin
       SCK <= '0;
       end
-    if(sck_cnt >= SDCARD_PERIOD)
+    if(sck_cnt >= sck_div)
       begin
       sck_put <= '1;
       sck_cnt <= '0;

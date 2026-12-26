@@ -984,6 +984,13 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/boards/de10nano/rt
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/soc/ras/soc_ras_pkg.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/soc/ras/plic.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/soc/ras/soc_sys.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/bit_sync.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/rst_sync.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/async_fifo.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/wb_cdc.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/ras_event_cdc.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/tick_cdc.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/boards/de10nano/rtl/core_pll.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/boards/de10nano/rtl/ddr3/ddr3.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/cache/cache_ram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/cache/l1_cache.sv

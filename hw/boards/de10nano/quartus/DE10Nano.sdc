@@ -56,6 +56,13 @@ derive_clock_uncertainty
 #**************************************************************
 # Set Clock Groups
 #**************************************************************
+# Core (core_pll), peripheral (FPGA_CLK2_50) and DDR3/HPS bridge (FPGA_CLK1_50
+# and the Qsys PLL) domains only meet through synchronizers, async FIFOs
+# (wb_cdc, ddr3 dcfifo) and reset synchronizers.
+set_clock_groups -asynchronous \
+  -group [get_clocks {*core_pll*}] \
+  -group [get_clocks {FPGA_CLK2_50}] \
+  -group [get_clocks {FPGA_CLK1_50 u0|pll|*}]
 
 
 

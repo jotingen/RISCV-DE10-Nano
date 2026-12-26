@@ -1,6 +1,6 @@
 // System block: interrupt controllers and RAS error banks on one Wishbone port.
 //
-//   0x0200_0000  CLINT (riscv_clint, SiFive layout; mtime ticks every clk cycle)
+//   0x0200_0000  CLINT (riscv_clint, SiFive layout; mtime advances on mtime_tick)
 //   0x0C00_0000  PLIC  (plic, SiFive layout, context 0 = hart 0 M-mode)
 //   0xC600_0000  RERI error bank 0: hart (sv-riscv core events)
 //   0xC600_1000  RERI error bank 1: SoC (peripheral events, soc_ras_pkg codes)
@@ -18,6 +18,7 @@ module soc_sys (
   input riscv_pkg::ras_error_t ddr3_ras_error,
   input riscv_pkg::ras_error_t sdcard_ras_error,
   input logic uart_irq,
+  input logic mtime_tick,
   output logic [63:0] mtime,
   output logic irq_software,
   output logic irq_timer,
@@ -56,7 +57,7 @@ module soc_sys (
   riscv_clint clint (
     .clock(clk),
     .reset(rst),
-    .tick(1'b1),
+    .tick(mtime_tick),
     .bus_req(clint_req),
     .bus_rsp(clint_rsp),
     .mtime(mtime),

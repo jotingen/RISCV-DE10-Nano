@@ -112,7 +112,6 @@ logic [15:0]    ddr3_stb_cnt;
 logic [15:0]    ddr3cntl_stb_cnt;
 logic [15:0]    led_stb_cnt;
 logic [15:0]    keys_stb_cnt;
-logic [15:0]    sdcard_stb_cnt;
 logic [15:0]    debug_stb_cnt;
 
 //Memory mapping
@@ -148,7 +147,6 @@ always_ff @(posedge clk)
   ddr3cntl_stb_cnt <= ddr3cntl_stb_cnt + {{15{1'b0}},mmc_ddr3cntl_o.Stb} - {{15{1'b0}},ddr3cntl_mmc_i.Ack};
   led_stb_cnt      <= led_stb_cnt      + {{15{1'b0}},mmc_led_o.Stb}      - {{15{1'b0}},led_mmc_i.Ack};
   keys_stb_cnt     <= keys_stb_cnt     + {{15{1'b0}},mmc_keys_o.Stb}     - {{15{1'b0}},keys_mmc_i.Ack};
-  sdcard_stb_cnt   <= sdcard_stb_cnt   + {{15{1'b0}},mmc_sdcard_o.Stb}   - {{15{1'b0}},sdcard_mmc_i.Ack};
   debug_stb_cnt    <= debug_stb_cnt    + {{15{1'b0}},mmc_debug_o.Stb}    - {{15{1'b0}},debug_mmc_i.Ack};
 
   if(rst)
@@ -158,7 +156,6 @@ always_ff @(posedge clk)
     ddr3cntl_stb_cnt <= '0;
     led_stb_cnt      <= '0;
     keys_stb_cnt     <= '0;
-    sdcard_stb_cnt   <= '0;
     debug_stb_cnt    <= '0;
     end
   end
@@ -369,7 +366,9 @@ always_comb
     mmc_riscv_o.Stall = uart_mmc_i.Stall;
     end
 
-  if(sdcard_stb_cnt > 0)
+  // UART and SD card sit behind clock-crossing bridges whose Stall can rise
+  // between requests; only the request being presented may be stalled.
+  if(mmc_sdcard_o.Cyc && mmc_sdcard_o.Stb)
     begin
     mmc_riscv_o.Stall = sdcard_mmc_i.Stall;
     end

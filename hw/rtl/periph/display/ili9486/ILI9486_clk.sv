@@ -1,67 +1,27 @@
 module ILI9486_clk (
-input  logic clk,
-input  logic rst,
+input  logic       clk,
+input  logic       rst,
+input  logic [7:0] half,    // SCK half period in clk cycles (>= 1)
 
-output logic SCK_clk,
+output logic SCK_clk,       // last cycle of a bit window: the next bit is put out
 output logic SCK
 );
 
-//Clock boundary
-logic clk_pulse;
-logic [1:0] clk_pulse_cnt;
-always_ff @(posedge clk)
-  begin
-  if(rst)
-    begin
-    clk_pulse <= '0;
-    clk_pulse_cnt <= '0;
-    end
-  else
-    begin
-    case (clk_pulse_cnt)
-      'd0:      begin
-                clk_pulse_cnt <= clk_pulse_cnt + 1;
-                clk_pulse <= '1;
-                end
-      default:  begin
-                clk_pulse_cnt <= clk_pulse_cnt + 1;
-                clk_pulse <= '0;
-                end
-    endcase
-    end
-  end
-assign SCK_clk = clk_pulse;
+logic [8:0] cnt;
+logic [8:0] last;
+logic [7:0] h;
 
-//Clock signal
-logic [1:0] sck_cnt;
+assign h       = half == 8'd0 ? 8'd1 : half;
+assign last    = {h, 1'b0} - 9'd1;
+assign SCK_clk = cnt >= last;
+assign SCK     = cnt >= {1'b0, h};
+
 always_ff @(posedge clk)
   begin
-  if(rst)
-    begin
-    SCK <= '0;
-    sck_cnt <= '0;
-    end
+  if(rst || SCK_clk)
+    cnt <= '0;
   else
-    begin
-    case (sck_cnt)
-      'd0:      begin
-                if(clk_pulse)
-                  sck_cnt <= sck_cnt + 1;
-                else
-                  sck_cnt <= sck_cnt;
-                SCK <= '0;
-                end
-      'd2,'d3:  
-                begin
-                sck_cnt <= sck_cnt + 1;
-                SCK <= '1;
-                end
-      default:  begin
-                sck_cnt <= sck_cnt + 1;
-                SCK <= '0;
-                end
-    endcase
-    end
+    cnt <= cnt + 9'd1;
   end
 
 endmodule
