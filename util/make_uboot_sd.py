@@ -15,6 +15,8 @@ def main():
     parser.add_argument("image", type=Path)
     parser.add_argument("files", type=Path, nargs="+", help="files for the FAT partition")
     parser.add_argument("--mib", type=int, default=64, help="total image size in MiB")
+    parser.add_argument("--no-raw", action="store_true",
+                        help="only store u-boot.img on FAT, not also at raw sector 0x100")
     args = parser.parse_args()
     size = args.mib * 1024 * 1024
     sectors = (size - FIRST_PARTITION) // SECTOR_SIZE
@@ -22,13 +24,17 @@ def main():
         parser.error("image size must leave room for FAT32 and fit in an MBR")
 
     stage = Path(__file__).resolve().parents[1] / "sw" / "uboot" / "de10nano-uboot.img"
+    fat_stage = stage.with_name("u-boot.img")
     try:
         args.image.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=args.image.parent) as directory:
             image = Path(directory) / "sd.img"
             if not IMAGE_OFFSET < stage.stat().st_size <= FIRST_PARTITION:
                 parser.error("U-Boot stage overlaps the FAT partition or is missing its header")
-            shutil.copyfile(stage, image)
+            if args.no_raw:
+                image.touch()
+            else:
+                shutil.copyfile(stage, image)
             with image.open("r+b") as card:
                 card.truncate(size)
                 card.seek(446)
@@ -39,6 +45,7 @@ def main():
             volume = f"{image}@@{FIRST_PARTITION}"
             subprocess.run(["mformat", "-i", volume, "-F", "-T", str(sectors),
                             "-H", str(FIRST_PARTITION // SECTOR_SIZE), "::"], check=True)
+            subprocess.run(["mcopy", "-i", volume, str(fat_stage), "::/u-boot.img"], check=True)
             subprocess.run(["mcopy", "-i", volume, *map(str, args.files), "::/"], check=True)
             image.replace(args.image)
     except (OSError, subprocess.CalledProcessError) as error:

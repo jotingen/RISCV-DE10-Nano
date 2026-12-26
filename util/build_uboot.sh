@@ -108,6 +108,8 @@ truncate -s "$span" "$src/de10nano.bin"
 cat "$src/dts/dt.dtb" >> "$src/de10nano.bin"
 "${PYTHON:-python3}" "$root/util/make_sd_boot_image.py" \
     "$src/de10nano.bin" "$port/de10nano-uboot.img" --load 0x10200000 --entry 0x10200000
+# The same legacy image without raw-sector padding, for copying to a FAT card.
+tail -c +$((0x20000 + 1)) "$port/de10nano-uboot.img" > "$port/u-boot.img"
 
 # SPL is the on-chip boot ROM; objcopy starts it at the 0x200 reset PC.
 spl_bin=$src/spl/u-boot-spl.bin

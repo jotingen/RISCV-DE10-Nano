@@ -3,13 +3,14 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import threading
 
 
 def main():
     root = Path(__file__).resolve().parents[2]
     exe = "soc_sim.exe" if os.name == "nt" else "soc_sim"
-    image = root / "build" / "sw" / "uart-echo-uboot.img"
+    image = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "build" / "sw" / "uart-echo-uboot.img"
     output = bytearray()
     message = b"U-Boot UART echo\r\n"
     done = threading.Event()

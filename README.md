@@ -128,8 +128,13 @@ partition (`mmc 0:1`). A missing script leaves the serial prompt available;
 `util/build_uboot.sh` rebuilds U-Boot v2025.10 and SPL from upstream source with
 this board port and regenerates the committed SPL ROM and U-Boot SD image.
 
-`sw/uboot/de10nano-uboot.img` is the reusable first part of the SD image,
-including padding up to the raw boot sector. To build a complete echo card
+`sw/uboot/de10nano-uboot.img` is the reusable first part of a raw-layout SD
+image, including padding up to the raw boot sector. `sw/uboot/u-boot.img` is
+the same U-Boot image without that padding. SPL first tries raw sector `0x100`;
+if no valid image is there, it loads `u-boot.img` from the first FAT partition
+of an MBR-partitioned card. So a card can also be prepared by formatting it
+FAT32 (one MBR partition, as Windows does) and copying `u-boot.img`, `boot.scr`
+and the payload files to it. To build a complete echo card
 with `mkimage` and mtools on `PATH`:
 
 ```powershell
@@ -137,14 +142,14 @@ make uart-echo-uboot-sd
 .\build\soc-sim\soc_sim.exe --sd-image build\sw\uart-echo-uboot.img
 ```
 
-With the simulator built, `python dv\verilator\check_uboot.py` exercises the
-complete boot chain and sends a UART message once echo is running.
+With the simulator built, `python dv\verilator\check_uboot.py [card.img]`
+exercises the complete boot chain and sends a UART message once echo is running.
 
 For another payload, create its own `boot.scr` with `mkimage -T script` and
 pass it and the payload files to `python util\make_uboot_sd.py <card.img>
-<boot.scr> <payload>`. The tool combines the reusable U-Boot image and an MBR
-with a FAT32 partition starting at 8 MiB; do not copy the reusable image into
-the FAT filesystem. The echo example is a non-returning
+<boot.scr> <payload>`. The tool writes an MBR with a FAT32 partition starting at
+8 MiB, the reusable U-Boot image at the raw boot sector, and `u-boot.img` on the
+FAT partition; `--no-raw` leaves out the raw copy. The echo example is a non-returning
 bare-metal application; it loads at `0x10000000` and takes ownership of DDR3.
 A bare-metal Doom port could use the same approach. Linux still needs a
 machine-mode NOMMU kernel, a Linux device tree and drivers for this SoC.
