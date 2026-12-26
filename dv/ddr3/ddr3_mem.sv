@@ -34,4 +34,12 @@ class ddr3_mem;
     if(verbose) $display("INFO:  [%1t][%s]:   After:  0x%032X", $time, name, mem[addr[25:4]]  );
   endfunction
 
+  // Byte-select write: Sel bit b updates byte b of word adr[3:2], which is
+  // Data[adr[3:2]*32 + b*8 +: 8] of the 128-bit line.
+  function void write_bytes(logic [31:0] addr, logic [31:0] data, logic [3:0] sel);
+    if(verbose) $display("INFO:  [%1t][%s]: write addr:0x%08X data:0x%08X sel:0x%1X", $time, name, addr, data, sel);
+    for(int b = 0; b < 4; b++)
+      if(sel[b]) mem[addr[25:4]][addr[3:2]*32 + b*8 +: 8] = data[b*8 +: 8];
+  endfunction
+
 endclass

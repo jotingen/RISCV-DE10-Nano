@@ -50,10 +50,7 @@ class ddr3_wishbone_monitor;
         tgc_i);
       if(we_i)
       begin
-        mem.write(adr_i,data_i,{(((adr_i>>2)&'h3)==3),
-                                   (((adr_i>>2)&'h3)==2),
-                                   (((adr_i>>2)&'h3)==1),
-                                   (((adr_i>>2)&'h3)==0)});
+        mem.write_bytes(adr_i,data_i,sel_i);
         exp_rsp.push_back(response_t'{'1,adr_i,'0,'0,'0,tga_i,tgd_i,tgc_i});
         //if(verbose) $display("INFO:  [%1t][%s]: Write Request addr=0x%08X data=0x%08X", $time, name, adr_i, data_i);
       end

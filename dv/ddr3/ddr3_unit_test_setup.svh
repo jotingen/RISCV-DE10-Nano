@@ -4,6 +4,21 @@ string name = "ddr3_ut";
 svunit_testcase svunit_ut;
 
 
+// Cache sizes default to the board configuration; tests define these before
+// including this file to shrink the caches and force frequent evictions.
+`ifndef TB_L1I_LINES
+`define TB_L1I_LINES 512
+`endif
+`ifndef TB_L1D_LINES
+`define TB_L1D_LINES 512
+`endif
+`ifndef TB_L2_SETS
+`define TB_L2_SETS 4096
+`endif
+`ifndef TB_L2_WAYS
+`define TB_L2_WAYS 4
+`endif
+
 `CLK_RESET_FIXTURE(20,10)
 `DDR3_CLK_RESET_FIXTURE(3,10)
 
@@ -210,18 +225,46 @@ end
 
 //===================================
 // This is the UUT that we're 
-// running the Unit Tests on
+// running the Unit Tests on:
+// flush register + L1I/L1D/L2 + DDR3 interface
 //===================================
-ddr3 my_ddr3(.*,
+wishbone_pkg::bus_req_t bus_cntl_i = '0;
+wishbone_pkg::bus_rsp_t bus_cntl_o;
+wishbone_pkg::dst_req_t cache_ddr3_req;
+wishbone_pkg::dst_rsp_t ddr3_cache_rsp;
+logic                   flush_start;
+logic                   flush_done;
 
-             .bus_cntl_flat_i ('0),
-             .bus_cntl_flat_o (),
-                            
-             .bus_inst_flat_i (bus_inst_i),
-             .bus_inst_flat_o (bus_inst_o),
-                            
-             .bus_data_flat_i (bus_data_i),
-             .bus_data_flat_o (bus_data_o));
+ddr3_cntl my_cntl (
+  .clk             (clk),
+  .rst             (rst),
+  .flushStart      (flush_start),
+  .flushDone       (flush_done),
+  .bus_data_flat_i (bus_cntl_i),
+  .bus_data_flat_o (bus_cntl_o)
+);
+
+cache_hier #(
+  .L1I_LINES (`TB_L1I_LINES),
+  .L1D_LINES (`TB_L1D_LINES),
+  .L2_SETS   (`TB_L2_SETS),
+  .L2_WAYS   (`TB_L2_WAYS)
+) my_cache (
+  .clk             (clk),
+  .rst             (rst),
+  .flush_start     (flush_start),
+  .flush_done      (flush_done),
+  .bus_inst_flat_i (bus_inst_i),
+  .bus_inst_flat_o (bus_inst_o),
+  .bus_data_flat_i (bus_data_i),
+  .bus_data_flat_o (bus_data_o),
+  .mem_flat_o      (cache_ddr3_req),
+  .mem_flat_i      (ddr3_cache_rsp)
+);
+
+ddr3 my_ddr3(.*,
+             .bus_flat_i (cache_ddr3_req),
+             .bus_flat_o (ddr3_cache_rsp));
 
 
 //===================================
@@ -317,6 +360,11 @@ task test_program(int inst_op_count, int mem_op_count);
   automatic logic [31:0] bus_inst_addr = 'd0;
   automatic logic [31:0] bus_data_addr  = 'd1024;
 
+  //Keep the reset-time cache invalidation walk out of the measurement
+  step();
+  while(my_cache.l2.state != my_cache.l2.S_IDLE)
+    step();
+
   //Set test mem to dut mem
   foreach(mem_dut.mem[i])
   begin
@@ -395,3 +443,92 @@ task test_program(int inst_op_count, int mem_op_count);
   $display("%1dcycles/%1dops = %fcycle/op", (done_time-start_time)/20,   (inst_op_count+mem_op_count), (done_time-start_time)/20/real'(inst_op_count+mem_op_count));
 endtask
 
+
+// Copy the DUT's DDR3 contents for [lo, hi) into the reference memory, so the
+// reference starts from what the caches will see after reset.
+task sync_mem(logic [31:0] lo, logic [31:0] hi);
+  for(logic [31:0] a = lo; a < hi; a += 16)
+    mem_tst.mem[a[25:4]] = mem_dut.mem[a[25:4]];
+endtask
+
+// Wait until every queued request has been issued and answered.
+task drain();
+  while(bus_inst_driver.requests_queued() |
+        bus_data_driver.requests_queued() |
+        bus_inst_monitor.responses_queued() |
+        bus_data_monitor.responses_queued())
+    step();
+  step(10);
+endtask
+
+// Write 1 to the DDR3CNTL flush register (big-endian bit 0) and wait for its
+// Ack, then let the DDR3 model finish the write-backs.
+task flush();
+  bus_cntl_i      = '0;
+  bus_cntl_i.Cyc  = '1;
+  bus_cntl_i.Stb  = '1;
+  bus_cntl_i.We   = '1;
+  bus_cntl_i.Sel  = 'hF;
+  bus_cntl_i.Data = 32'h0100_0000;
+  step();
+  bus_cntl_i.Stb  = '0;
+  while(!bus_cntl_o.Ack)
+    step();
+  bus_cntl_i = '0;
+  step(MEM_CYC_DELAY);
+endtask
+
+// After a flush, DDR3 itself must hold exactly the reference contents.
+task check_backing(logic [31:0] lo, logic [31:0] hi);
+  automatic int errors = 0;
+  for(logic [31:0] a = lo; a < hi; a += 16)
+    if(mem_dut.mem[a[25:4]] !== mem_tst.mem[a[25:4]])
+    begin
+      if(errors < 10)
+        $display("INFO:  [%1t][%s]: Error: DDR3 line 0x%08X = 0x%032X, expected 0x%032X",
+                 $time, name, a, mem_dut.mem[a[25:4]], mem_tst.mem[a[25:4]]);
+      errors++;
+    end
+  if(errors) $display("INFO:  [%1t][%s]: Error: %0d DDR3 lines differ after flush", $time, name, errors);
+  `FAIL_IF(errors != 0);
+endtask
+
+function automatic logic [3:0] random_sel();
+  case($urandom_range(3,0))
+    0:       return 4'hF;
+    1:       return 4'h1 << $urandom_range(3,0);
+    2:       return $urandom_range(1,0) ? 4'h3 : 4'hC;
+    default: return 4'hF;
+  endcase
+endfunction
+
+// Random instruction reads over [inst_lo, inst_hi) and data reads/writes
+// (with random byte selects) over [data_lo, data_hi), checked against the
+// reference memory as they complete. Addresses mostly walk sequentially with
+// random jumps, so lines are reused, evicted, and refilled.
+task test_random(int inst_ops, int data_ops,
+                 logic [31:0] inst_lo, logic [31:0] inst_hi,
+                 logic [31:0] data_lo, logic [31:0] data_hi);
+  automatic logic [31:0] ia = inst_lo;
+  automatic logic [31:0] da = data_lo;
+  for(int i = 0; i < inst_ops; i++)
+  begin
+    if($urandom_range(15,0) == 0 || ia + 4 >= inst_hi)
+      ia = inst_lo + ($urandom_range((inst_hi-inst_lo)/4-1, 0) * 4);
+    else
+      ia += 4;
+    bus_inst_driver.read(ia);
+  end
+  for(int i = 0; i < data_ops; i++)
+  begin
+    if($urandom_range(7,0) == 0 || da + 4 >= data_hi)
+      da = data_lo + ($urandom_range((data_hi-data_lo)/4-1, 0) * 4);
+    else
+      da += 4;
+    if($urandom_range(1,0))
+      bus_data_driver.write(da, $urandom(), random_sel());
+    else
+      bus_data_driver.read(da);
+  end
+  drain();
+endtask

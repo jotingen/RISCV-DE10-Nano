@@ -638,32 +638,61 @@ assign rvfi_csr_minstret_wdata = '0;
     .bus_data_flat_o                (mem_mmc_data)
   );
   
-  ddr3 ddr3 (
-    .clk         (clk),
-    .ddr3_clk    (DDR3_CLK),
-    .rst         (rst),
-  
-    .ddr3_avl_waitrequest         (ddr3_avl_waitrequest),       
-    .ddr3_avl_addr          (ddr3_avl_addr),        
-    .ddr3_avl_rdata_valid   (ddr3_avl_rdata_valid), 
-    .ddr3_avl_rdata         (ddr3_avl_rdata),       
-    .ddr3_avl_wdata         (ddr3_avl_wdata),       
-    .ddr3_avl_read_req      (ddr3_avl_read_req),    
-    .ddr3_avl_write_req     (ddr3_avl_write_req),   
-    .ddr3_avl_size          (ddr3_avl_size),         
-  
-    .bus_cntl_flat_i                (mmc_ddr3cntl_data),
-    .bus_cntl_flat_o                (ddr3cntl_mmc_data),   
-  
-    .bus_inst_flat_i                (mmc_ddr3_inst),
-    .bus_inst_flat_o                (ddr3_mmc_inst),   
-  
-    .bus_data_flat_i                (mmc_ddr3_data),
-    .bus_data_flat_o                (ddr3_mmc_data),
+  // DDR3 memory path: split L1 instruction/data caches and a unified L2 in
+  // M10K, in front of the DDR3 interface. The DDR3CNTL flush register flushes
+  // the whole hierarchy.
+  wishbone_pkg::dst_req_t cache_ddr3_req;
+  wishbone_pkg::dst_rsp_t ddr3_cache_rsp;
+  logic                   ddr3_flush_start;
+  logic                   ddr3_flush_done;
 
-    .ras_error                      (ddr3_ras_error)
+  ddr3_cntl ddr3_cntl (
+    .clk             (clk),
+    .rst             (rst),
+    .flushStart      (ddr3_flush_start),
+    .flushDone       (ddr3_flush_done),
+    .bus_data_flat_i (mmc_ddr3cntl_data),
+    .bus_data_flat_o (ddr3cntl_mmc_data)
   );
-  
+
+  cache_hier #(
+    .L1I_LINES (512),   // 8KB
+    .L1D_LINES (512),   // 8KB
+    .L2_SETS   (4096),  // 256KB, 4-way
+    .L2_WAYS   (4)
+  ) cache (
+    .clk             (clk),
+    .rst             (rst),
+    .flush_start     (ddr3_flush_start),
+    .flush_done      (ddr3_flush_done),
+    .bus_inst_flat_i (mmc_ddr3_inst),
+    .bus_inst_flat_o (ddr3_mmc_inst),
+    .bus_data_flat_i (mmc_ddr3_data),
+    .bus_data_flat_o (ddr3_mmc_data),
+    .mem_flat_o      (cache_ddr3_req),
+    .mem_flat_i      (ddr3_cache_rsp)
+  );
+
+  ddr3 ddr3 (
+    .clk                  (clk),
+    .ddr3_clk             (DDR3_CLK),
+    .rst                  (rst),
+
+    .ddr3_avl_waitrequest (ddr3_avl_waitrequest),
+    .ddr3_avl_addr        (ddr3_avl_addr),
+    .ddr3_avl_rdata_valid (ddr3_avl_rdata_valid),
+    .ddr3_avl_rdata       (ddr3_avl_rdata),
+    .ddr3_avl_wdata       (ddr3_avl_wdata),
+    .ddr3_avl_read_req    (ddr3_avl_read_req),
+    .ddr3_avl_write_req   (ddr3_avl_write_req),
+    .ddr3_avl_size        (ddr3_avl_size),
+
+    .bus_flat_i           (cache_ddr3_req),
+    .bus_flat_o           (ddr3_cache_rsp),
+
+    .ras_error            (ddr3_ras_error)
+  );
+
   led led (
     .clk(clk),
     .rst(rst),

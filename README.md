@@ -19,7 +19,7 @@ hw/                 hardware
   rtl/              board-independent RTL
     soc/            bus decoder, Wishbone package, RAS (PLIC, SoC RERI)
     periph/         UART, SD card, SPI, display, GPIO
-    mem/            on-chip memories, DDR3 cache
+    mem/            on-chip memories, L1/L2 cache hierarchy
     prim/altera/    vendor IP wrappers (a prim/xilinx/ etc. can sit beside it)
   boards/de10nano/  board top, DDR3 bridge, file lists, Quartus project
   lint/             Verilator waivers
@@ -53,7 +53,7 @@ Open `hw/boards/de10nano/quartus/DE10Nano.qpf` in Quartus to build the FPGA. The
 
 The VS Code **Compile Altera Files** task uses Python 3.9+. It finds the Intel models via `QUARTUS_SIM_LIB`, `QUARTUS_ROOTDIR`, or a Quartus or Questa installation on `PATH`. If discovery fails, set `QUARTUS_SIM_LIB` to the directory containing `altera_mf.v` and `220model.v`.
 
-On Windows, install Verilator from the repository root with `python -m pip install --target build\verilator-tool verilator==5.54.0`. The VS Code **Compile** task runs that local executable and generates the board's C++ model in `build\verilator`, without Docker or WSL.
+On Windows, install Verilator from the repository root with `python -m pip install --target build\verilator-tool verilator==5.54.0`. The VS Code **Compile: RTL (Verilator C++ model)** task runs that local executable and generates the board's C++ model in `build\verilator`, without Docker or WSL.
 
 Run `make test-peripherals` with Verilator to exercise the LED, keys, and UART without the Quartus simulation libraries.
 
@@ -65,7 +65,9 @@ Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-
 
 ### Simulation regressions
 
-`python util/run_svunit.py [tests or directories]` builds and runs the SVUnit tests with Questa or ModelSim. It finds the simulator through `QUESTA_HOME`, `PATH`, or a standard Intel/Altera install, generates `build/rvfi/riscv_rvfimon.v` from `third_party/riscv-formal` when missing, and writes each test to `build/dv/...`. The default target is `dv` (SoC, DDR3 and application tests); includes are resolved from the repository root and the root is passed as `REPO_ROOT` for run-time data files; use `-w` to log waveforms and `-v` for full output. The Questa FSE license allows one simulator at a time, so compiles run in parallel and simulations run one at a time. The VS Code **Regression** task and `make test` call the same script. Perl is not required.
+`python util/run_svunit.py [tests or directories]` builds and runs the SVUnit tests with Questa or ModelSim. It finds the simulator through `QUESTA_HOME`, `PATH`, or a standard Intel/Altera install, generates `build/rvfi/riscv_rvfimon.v` from `third_party/riscv-formal` when missing, and writes each test to `build/dv/...`. The default target is `dv` (SoC, DDR3 and application tests); includes are resolved from the repository root and the root is passed as `REPO_ROOT` for run-time data files; use `-w` to log waveforms and `-v` for full output. The Questa FSE license allows one simulator at a time, so compiles run in parallel and simulations run one at a time. The VS Code **Regression** tasks and `make test` call the same script. Perl is not required.
+
+`.vscode/tasks.json` covers the usual flows: **Generate** (Altera models, RVFI monitor, Platform Designer IP), **Build: Firmware**, **Lint**/**Compile** (Verilator), **Regression** (all, per area, or the open test file with or without waves), **Synthesize** (full Quartus flow or single steps), **FPGA: Program over JTAG**, and **Clean**. Tool locations default to the standard Quartus 25.1, xPack and Git install paths in the file's global `PATH`; Git's `usr\bin` must come before the xPack build tools so the firmware image pipelines run.
 
 ### Quartus
 
@@ -89,7 +91,17 @@ The display shield also has a sdcard port on it, accessed via SPI. I've figured 
 
 ### DDR3
 
-DDR3 is reached through the HPS SDRAM controller's FPGA-to-SDRAM Avalon-MM port, behind a write-back cache and clock-crossing FIFOs. Requests follow the Avalon `waitrequest` handshake: each read or write is issued once and held until accepted, and reads complete on `readdatavalid`. An earlier version ignored `waitrequest` and compensated by issuing every request three times. Writing 1 to `DDR3CNTL` (`0xC500_0000`) writes back and invalidates the cache.
+DDR3 is reached through the HPS SDRAM controller's FPGA-to-SDRAM Avalon-MM port, behind a cache hierarchy and clock-crossing FIFOs. Requests follow the Avalon `waitrequest` handshake: each read or write is issued once and held until accepted, and reads complete on `readdatavalid`. An earlier version ignored `waitrequest` and compensated by issuing every request three times. Writing 1 to `DDR3CNTL` (`0xC500_0000`) writes back the caches and invalidates the L1s; the write is acknowledged once DDR3 is up to date, so code written through the data bus can then be fetched.
+
+The caches (`hw/rtl/mem/cache/`) use M10K block RAM and 16-byte lines:
+
+| Cache | Size | Organization |
+| -- | -- | -- |
+| L1I | 8 KB | direct-mapped, read-only |
+| L1D | 8 KB | direct-mapped, write-back, write-allocate, byte writes |
+| L2 | 256 KB | unified, 4-way, pseudo-LRU, write-back |
+
+`cache_hier` connects the L1s to the L2, and the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 150 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8–16x range. The whole design uses 20% of the ALMs and 64% of the M10K blocks, and meets timing.
 
 ## Error handling and interrupts
 
@@ -207,9 +219,7 @@ The core is machine-mode only with no MMU, so the target is a NOMMU M-mode kerne
 
 ## DDR3 Caching
 
-Starting work on using better caches for DDR3 access.
-
-Emulting a ~25 cycle access time, with 500 instruction and memory ops
+The `dv/ddr3` tests time random instruction and data traffic with a simulated DDR3 access time of about 25 cycles; the first four rows are from the earlier caches built from registers inside the DDR3 block.
 
 | Inst       | Mem        | Inst+Mem   | Config |
 | --         | --         | --         | -- |
@@ -217,3 +227,4 @@ Emulting a ~25 cycle access time, with 500 instruction and memory ops
 | 22.8cyc/op | 25.4cyc/op | 20.8cyc/op | Cache extracted from DDR3 and modularized. Inst cache matched to mem. Mem interface ported to wishbone.
 | 21.5cyc/op | 25.2cyc/op | 19.9cyc/op | Add dirty bit to skip writebacks
 | 20.8cyc/op | 21.5cyc/op | 17.5cyc/op | Grow from 16-entry to 32-entry (256B to 512B)
+| 4.7cyc/op  | 5.9cyc/op  | 3.0cyc/op  | 8KB L1I + 8KB L1D + 256KB L2 in M10K, timed after the reset invalidation walk

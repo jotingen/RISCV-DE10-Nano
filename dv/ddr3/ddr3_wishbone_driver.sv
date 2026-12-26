@@ -5,14 +5,16 @@ class ddr3_wishbone_driver;
   logic        we[$];
   logic [31:0] adr[$];
   logic [31:0] data[$];
+  logic  [3:0] sel[$];
 
   function new();
   endfunction
 
-  function write(logic [31:0] adr, logic [31:0] data);
+  function write(logic [31:0] adr, logic [31:0] data, logic [3:0] sel = 4'hF);
     this.we.push_back('1);
     this.adr.push_back(adr);
     this.data.push_back(data);
+    this.sel.push_back(sel);
   endfunction
 
   function read(logic [31:0] adr);
@@ -36,10 +38,15 @@ class ddr3_wishbone_driver;
       adr_i = adr.pop_front();
       we_i = we.pop_front();
       if(we_i)
+      begin
         data_i = data.pop_front();
+        sel_i  = sel.pop_front();
+      end
       else
+      begin
         data_i = '0;
-      sel_i = 'hF;
+        sel_i  = 'hF;
+      end
       stb_i = '1;
       cyc_i = '1;
       tga_i = '0;

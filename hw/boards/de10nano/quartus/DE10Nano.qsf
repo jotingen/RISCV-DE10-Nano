@@ -963,7 +963,6 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_35
 
 set_global_assignment -name IP_SEARCH_PATHS ip
 
-set_global_assignment -name VERILOG_FILE ../../../../third_party/mor1kx/rtl/verilog/mor1kx_cache_lru.v
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/soc/wishbone_pkg.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_csr_pkg.svh
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_pkg.svh
@@ -986,8 +985,10 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/soc/ras/soc_ra
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/soc/ras/plic.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/soc/ras/soc_sys.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/boards/de10nano/rtl/ddr3/ddr3.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/ddr3_cache/ddr3_cache.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/ddr3_cache/ddr3_cache_set.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/cache/cache_ram.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/cache/l1_cache.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/cache/l2_cache.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/cache/cache_hier.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/boards/de10nano/rtl/ddr3/ddr3_cntl.sv
 set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ddr3_fifo/ddr3_fifo.qip
 set_global_assignment -name VERILOG_FILE ../../../../hw/rtl/periph/gpio/debounce.v
@@ -1013,7 +1014,6 @@ set_global_assignment -name CDF_FILE DE10NanoFast.cdf
 set_global_assignment -name QIP_FILE ip/soc_system/soc_system/synthesis/soc_system.qip
 set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ram_mem/ram_mem.qip
 set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ram_debug/ram_debug.qip
-set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/wishbone_buff/wishbone_buff.qip
 
 
 

@@ -164,7 +164,9 @@ def run_test(test: Path, sim_dir: Path, args: argparse.Namespace) -> tuple[Path,
     libs = [arg for lib in args.lib for arg in ("-L", lib)]
     defines = [f"+define+{d}" for d in args.define]
     vlog = [str(sim_dir / "vlog"), "-l", "compile.log", "-f", ".svunit.f", *defines, *libs, *args.compile_arg]
-    vsim = [str(sim_dir / "vsim"), "-c", *libs, "-lib", "work", "-l", "run.log", *args.sim_arg]
+    # 8630: the generated RVFI DIVU checker evaluates rs1/rs2 for every retired
+    # instruction, and warns whenever rs2 is zero even though that result is unused.
+    vsim = [str(sim_dir / "vsim"), "-c", *libs, "-lib", "work", "-l", "run.log", "-suppress", "8630", *args.sim_arg]
     if args.wlf:
         vsim += ["-wlf", f"{test.stem}.wlf"]
     vsim += ["-do", "log -r /*; run -all; quit -f" if args.wlf else "run -all; quit -f", "testrunner"]

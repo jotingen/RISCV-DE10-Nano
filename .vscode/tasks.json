@@ -1,107 +1,225 @@
 {
+	// Tool locations default to the standard install paths on Windows; edit the
+	// global PATH below if yours differ. Questa is found by util/run_svunit.py.
 	"version": "2.0.0",
+	"options": {
+		"cwd": "${workspaceFolder}",
+		"env": {
+			"VERILATOR_ROOT": "${workspaceFolder}\\build\\verilator-tool\\verilator",
+			"PATH": "C:\\altera\\25.1std\\quartus\\bin64;C:\\altera\\25.1std\\quartus\\sopc_builder\\bin;${env:LOCALAPPDATA}\\xPacks\\xpack-riscv-none-elf-gcc-15.2.0-1\\bin;C:\\Program Files\\Git\\usr\\bin;${env:LOCALAPPDATA}\\xPacks\\srecord\\srecord-1.65.0-win64\\bin;${env:LOCALAPPDATA}\\xPacks\\xpack-windows-build-tools-4.4.1-3\\bin;${env:PATH}"
+		}
+	},
+	"presentation": {
+		"reveal": "always",
+		"panel": "dedicated",
+		"clear": true
+	},
 	"tasks": [
+		// ---- Generate ------------------------------------------------------
 		{
-			"label": "Compile Altera Files",
+			"label": "Generate: Verilator Altera Models",
+			"detail": "Prepare the Altera primitive models used by the Verilator compile",
 			"type": "process",
-			"options": {
-				"cwd": "${workspaceFolder}"
-			},
 			"command": "python",
 			"args": ["util\\prepare_verilator_models.py"],
-			"group": "build",
-			"presentation": {
-				"reveal": "always",
-			}
+			"problemMatcher": []
 		},
 		{
-			"label": "Compile",
+			"label": "Generate: RVFI Monitor",
+			"detail": "Regenerate build/rvfi/riscv_rvfimon.v from riscv-formal",
 			"type": "process",
+			"command": "make",
+			"args": ["rvfimon"],
+			"problemMatcher": []
+		},
+		{
+			"label": "Generate: Platform Designer IP (soc_system)",
+			"detail": "Regenerate the HPS/DDR3 soc_system IP from its .qsys (rewrites tracked generated files)",
+			"type": "process",
+			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus\\ip\\soc_system" },
+			"command": "qsys-generate",
+			"args": [
+				"soc_system.qsys", "--synthesis=VERILOG", "--simulation=VERILOG",
+				"--output-directory=soc_system", "--family=Cyclone V", "--part=5CSEBA6U23I7"
+			],
+			"problemMatcher": []
+		},
+		{
+			"label": "Generate: All",
+			"detail": "Altera models and RVFI monitor",
+			"dependsOrder": "sequence",
+			"dependsOn": ["Generate: Verilator Altera Models", "Generate: RVFI Monitor"],
+			"problemMatcher": []
+		},
+
+		// ---- Build ---------------------------------------------------------
+		{
+			"label": "Build: Firmware",
+			"detail": "make sw: clean and rebuild every firmware image into build/sw",
+			"type": "process",
+			"command": "make",
+			"args": ["sw"],
 			"group": "build",
-			"options": {
-				"cwd": "${workspaceFolder}",
-				"env": {
-					"VERILATOR_ROOT": "${workspaceFolder}\\build\\verilator-tool\\verilator"
-				}
-			},
-			"presentation": {
-				"reveal": "always",
-			},
+			"problemMatcher": ["$gcc"]
+		},
+		{
+			"label": "Lint: RTL (Verilator)",
+			"detail": "Verilator lint of the board top",
+			"type": "process",
+			"command": "${workspaceFolder}\\build\\verilator-tool\\verilator\\bin\\verilator_bin.exe",
+			"args": [
+				"--lint-only", "-Wall", "-Wno-fatal", "--Mdir", "build\\verilator", "--top-module", "top", "+define+SIM",
+				"-Ibuild\\220model", "-Ibuild\\altera_mf", "-f", "hw\\boards\\de10nano\\de10nano.f", "hw\\lint\\verilator.vlt"
+			],
+			"group": "build",
+			"problemMatcher": []
+		},
+		{
+			"label": "Compile: RTL (Verilator C++ model)",
+			"detail": "Generate the Verilator C++ model of the board top in build/verilator",
+			"type": "process",
 			"command": "${workspaceFolder}\\build\\verilator-tool\\verilator\\bin\\verilator_bin.exe",
 			"args": [
 				"--cc", "--Mdir", "build\\verilator", "--top-module", "top", "+define+SIM",
 				"-Ibuild\\220model", "-Ibuild\\altera_mf", "-f", "hw\\boards\\de10nano\\de10nano.f", "hw\\lint\\verilator.vlt"
 			],
-			"dependsOn": ["Compile Altera Files"]
+			"group": { "kind": "build", "isDefault": true },
+			"dependsOn": ["Generate: Verilator Altera Models"],
+			"problemMatcher": []
+		},
+
+		// ---- Regression (Questa) -------------------------------------------
+		{
+			"label": "Regression: All",
+			"detail": "SoC, DDR3 and application SVUnit tests",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\run_svunit.py", "dv"],
+			"group": { "kind": "test", "isDefault": true },
+			"problemMatcher": []
 		},
 		{
-			"label": "Regression",
+			"label": "Regression: SoC",
 			"type": "process",
-			"group": "test",
-			"options": {
-				"cwd": "${workspaceFolder}"
-			},
-			"presentation": {
-				"reveal": "always",
-			},
 			"command": "python",
-			"args": ["util\\run_svunit.py", "dv"]
+			"args": ["util\\run_svunit.py", "dv\\soc"],
+			"group": "test",
+			"problemMatcher": []
 		},
+		{
+			"label": "Regression: DDR3 / Caches",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\run_svunit.py", "dv\\ddr3"],
+			"group": "test",
+			"problemMatcher": []
+		},
+		{
+			"label": "Regression: Apps",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\run_svunit.py", "dv\\apps"],
+			"group": "test",
+			"problemMatcher": []
+		},
+		{
+			"label": "Regression: Current Test File",
+			"detail": "Run the open *_unit_test.sv",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\run_svunit.py", "-v", "${relativeFile}"],
+			"group": "test",
+			"problemMatcher": []
+		},
+		{
+			"label": "Regression: Current Test File (waves)",
+			"detail": "Run the open *_unit_test.sv and log all signals to a .wlf",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\run_svunit.py", "-v", "-w", "${relativeFile}"],
+			"group": "test",
+			"problemMatcher": []
+		},
+
+		// ---- Synthesis (Quartus) -------------------------------------------
 		{
 			"label": "Synthesize - Analysis",
-			"type": "shell",
+			"type": "process",
+			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus" },
+			"command": "quartus_map",
+			"args": ["--read_settings_files=on", "--write_settings_files=off", "DE10Nano", "-c", "DE10Nano"],
 			"group": "build",
-			"options": {
-				"cwd": "${workspaceFolder}/hw/boards/de10nano/quartus"
-			},
-			"presentation": {
-				"reveal": "always",
-			},
-			"command": "quartus_map --read_settings_files=on --write_settings_files=off DE10Nano -c DE10Nano",
-			"dependsOn": []
+			"problemMatcher": []
 		},
 		{
 			"label": "Synthesize - Fitter",
-			"type": "shell",
+			"type": "process",
+			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus" },
+			"command": "quartus_fit",
+			"args": ["--read_settings_files=on", "--write_settings_files=off", "DE10Nano", "-c", "DE10Nano"],
 			"group": "build",
-			"options": {
-				"cwd": "${workspaceFolder}/hw/boards/de10nano/quartus"
-			},
-			"presentation": {
-				"reveal": "always",
-			},
-			"command": "quartus_fit --read_settings_files=on --write_settings_files=off DE10Nano -c DE10Nano",
-			"dependsOn": []
+			"problemMatcher": []
 		},
 		{
 			"label": "Synthesize - Assembler",
-			"type": "shell",
+			"type": "process",
+			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus" },
+			"command": "quartus_asm",
+			"args": ["--read_settings_files=on", "--write_settings_files=off", "DE10Nano", "-c", "DE10Nano"],
 			"group": "build",
-			"options": {
-				"cwd": "${workspaceFolder}/hw/boards/de10nano/quartus"
-			},
-			"presentation": {
-				"reveal": "always",
-			},
-			"command": "quartus_asm --read_settings_files=on --write_settings_files=off DE10Nano -c DE10Nano",
-			"dependsOn": []
+			"problemMatcher": []
+		},
+		{
+			"label": "Synthesize - Timing",
+			"type": "process",
+			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus" },
+			"command": "quartus_sta",
+			"args": ["DE10Nano", "-c", "DE10Nano"],
+			"group": "build",
+			"problemMatcher": []
 		},
 		{
 			"label": "Synthesize",
-			"type": "shell",
+			"detail": "Full Quartus flow (analysis, fit, assemble, timing); reports in hw/boards/de10nano/quartus/output/quartus",
+			"type": "process",
+			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus" },
+			"command": "quartus_sh",
+			"args": ["--flow", "compile", "DE10Nano", "-c", "DE10Nano"],
 			"group": "build",
-			"options": {
-				"cwd": "${workspaceFolder}/hw/boards/de10nano/quartus"
-			},
-			"presentation": {
-				"reveal": "always",
-			},
-			"dependsOrder": "sequence",
-			"dependsOn": [
-				"Synthesize - Analysis",
-				"Synthesize - Fitter",
-				"Synthesize - Assembler"
-			]
+			"problemMatcher": []
 		},
+		{
+			"label": "FPGA: Program over JTAG",
+			"detail": "Load DE10Nano.sof into the FPGA (device 2 on the DE10-Nano chain, after the HPS)",
+			"type": "process",
+			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus" },
+			"command": "quartus_pgm",
+			"args": ["-m", "jtag", "-o", "p;output/quartus/DE10Nano.sof@2"],
+			"problemMatcher": []
+		},
+
+		// ---- Clean ---------------------------------------------------------
+		{
+			"label": "Clean: Build Outputs",
+			"detail": "make clean: firmware, simulation and RVFI outputs under build/",
+			"type": "process",
+			"command": "make",
+			"args": ["clean"],
+			"problemMatcher": []
+		},
+		{
+			"label": "Clean: Quartus Outputs",
+			"detail": "Remove the Quartus database and reports",
+			"type": "process",
+			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus" },
+			"command": "powershell",
+			"args": ["-NoProfile", "-Command", "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue db, incremental_db, output, qdb, tmp-clearbox"],
+			"problemMatcher": []
+		},
+		{
+			"label": "Clean: All",
+			"dependsOn": ["Clean: Build Outputs", "Clean: Quartus Outputs"],
+			"problemMatcher": []
+		}
 	]
 }

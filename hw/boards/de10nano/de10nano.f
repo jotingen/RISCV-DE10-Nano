@@ -2,10 +2,11 @@
 hw/rtl/soc/ras/soc_ras_pkg.sv
 hw/rtl/soc/ras/plic.sv
 hw/rtl/soc/ras/soc_sys.sv
-third_party/mor1kx/rtl/verilog/mor1kx_cache_lru.v
 hw/boards/de10nano/rtl/ddr3/ddr3.sv
-hw/rtl/mem/ddr3_cache/ddr3_cache.sv
-hw/rtl/mem/ddr3_cache/ddr3_cache_set.sv
+hw/rtl/mem/cache/cache_ram.sv
+hw/rtl/mem/cache/l1_cache.sv
+hw/rtl/mem/cache/l2_cache.sv
+hw/rtl/mem/cache/cache_hier.sv
 hw/boards/de10nano/rtl/ddr3/ddr3_cntl.sv
 hw/rtl/prim/altera/ddr3_fifo/ddr3_fifo.v
 hw/rtl/periph/gpio/debounce.v
@@ -16,7 +17,6 @@ hw/rtl/mem/mem.sv
 hw/rtl/soc/mmc_wb.sv
 hw/rtl/prim/altera/ram_debug/ram_debug.v
 hw/rtl/prim/altera/ram_mem/ram_mem.v
-hw/rtl/prim/altera/wishbone_buff/wishbone_buff.v
 hw/rtl/periph/sdcard/sdcard.sv
 hw/rtl/periph/spi/spi_arb.sv
 hw/rtl/periph/uart/uart.sv
