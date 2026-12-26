@@ -6,7 +6,7 @@
 		"cwd": "${workspaceFolder}",
 		"env": {
 			"VERILATOR_ROOT": "${workspaceFolder}\\build\\verilator-tool\\verilator",
-			"PATH": "C:\\altera\\25.1std\\quartus\\bin64;C:\\altera\\25.1std\\quartus\\sopc_builder\\bin;${env:LOCALAPPDATA}\\xPacks\\xpack-riscv-none-elf-gcc-15.2.0-1\\bin;C:\\Program Files\\Git\\usr\\bin;${env:LOCALAPPDATA}\\xPacks\\srecord\\srecord-1.65.0-win64\\bin;${env:LOCALAPPDATA}\\xPacks\\xpack-windows-build-tools-4.4.1-3\\bin;${env:PATH}"
+			"PATH": "C:\\altera\\25.1std\\quartus\\bin64;C:\\altera\\25.1std\\quartus\\sopc_builder\\bin;${env:LOCALAPPDATA}\\xPacks\\xpack-riscv-none-elf-gcc-15.2.0-1\\bin;C:\\Program Files\\Git\\usr\\bin;${env:LOCALAPPDATA}\\xPacks\\srecord\\srecord-1.65.0-win64\\bin;${env:LOCALAPPDATA}\\xPacks\\xpack-windows-build-tools-4.4.1-3\\bin;${env:PATH};C:\\altera\\25.1std\\questa_fse\\gcc-7.4.0-mingw64vc16\\bin"
 		}
 	},
 	"presentation": {
@@ -85,6 +85,29 @@
 			],
 			"group": { "kind": "build", "isDefault": true },
 			"dependsOn": ["Generate: Verilator Altera Models"],
+			"problemMatcher": []
+		},
+
+		{
+			"label": "Build: SoC simulator (Verilator)",
+			"detail": "Build the native simulator and UART console; requires GNU Make and a host C++ compiler on PATH",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\build_soc_sim.py"],
+			"group": "build",
+			"problemMatcher": ["$gcc"]
+		},
+		{
+			"label": "Run: SoC simulator (UART echo)",
+			"detail": "Run the DDR3 UART echo firmware in an interactive terminal",
+			"type": "process",
+			"command": "${workspaceFolder}\\build\\soc-sim\\soc_sim.exe",
+			"args": [
+				"+boot=build/sw/bootloader/bootloader_preloaded.bin",
+				"--ddr", "build\\sw\\tests\\ddr3\\10_uart_echo.bin"
+			],
+			"dependsOrder": "sequence",
+			"dependsOn": ["Build: SoC simulator (Verilator)", "Build: Firmware"],
 			"problemMatcher": []
 		},
 

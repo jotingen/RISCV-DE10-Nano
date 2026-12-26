@@ -293,7 +293,10 @@ output logic           HDMI_TX_VS
   output logic [127:0] ddr3_avl_wdata,       
   output logic         ddr3_avl_read_req,    
   output logic         ddr3_avl_write_req,   
-  output logic [8:0]   ddr3_avl_size         
+  output logic [8:0]   ddr3_avl_size
+`endif
+`ifdef SOC_RUNNER
+  , output logic [31:0] sim_uart_divisor
 `endif
 );
 
@@ -799,6 +802,10 @@ assign rvfi_csr_minstret_wdata = '0;
     .bus_rsp(keys_mmc_data)
   );
   
+`ifdef SOC_RUNNER
+  assign sim_uart_divisor = uart.baud;
+`endif
+
   // UART and the shield (display/SD SPI) run in the peripheral domain.
   wishbone_pkg::bus_req_t mmc_uart_data_p, mmc_sdcard_data_p;
   wishbone_pkg::bus_rsp_t uart_mmc_data_p, sdcard_mmc_data_p;

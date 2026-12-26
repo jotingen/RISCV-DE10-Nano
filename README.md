@@ -55,6 +55,35 @@ The VS Code **Compile Altera Files** task uses Python 3.9+. It finds the Intel m
 
 On Windows, install Verilator from the repository root with `python -m pip install --target build\verilator-tool verilator==5.54.0`. The VS Code **Compile: RTL (Verilator C++ model)** task runs that local executable and generates the board's C++ model in `build\verilator`, without Docker or WSL.
 
+### Run firmware with a UART console (Verilator)
+
+Put GNU Make and a native GCC/Clang C++17 compiler on `PATH` (MinGW-w64 GCC
+on Windows, not the RISC-V cross-compiler). The Windows VS Code tasks include
+the GCC bundled with Questa 25.1 as a fallback and use Git's Unix utilities.
+In addition to the firmware build
+tools, the simulator needs the Quartus simulation libraries. If Quartus isn't
+on `PATH`, pass `--sim-lib` with the path to Quartus's `eda\sim_lib` directory.
+
+```powershell
+make sw
+python util\build_soc_sim.py
+.\build\soc-sim\soc_sim.exe +boot=build/sw/bootloader/bootloader_preloaded.bin --ddr build\sw\tests\ddr3\10_uart_echo.bin
+```
+
+The echo firmware prints `> ` and sends typed input back through the SoC's
+UART. Use Ctrl+C to stop. Input can also come from a pipe; stdout carries UART
+bytes. Use `--cycles N` for a bounded run in automation. The **Run: SoC
+simulator (UART echo)** VS Code task builds and launches this example.
+After building, `python dv\verilator\check_uart_echo.py` checks round-trip
+UART I/O with piped input.
+
+`+boot=` takes a raw on-chip firmware `.bin` linked at the reset PC (`0x200`).
+For programs linked at `0x10000000`, keep `bootloader_preloaded.bin` as the
+boot image and pass the program's raw `.bin` with `--ddr`. The runner models
+the DDR3 Avalon port, not DRAM timing, and bridges the UART at the pin level
+using the firmware's baud divider (8 data bits, even parity, one stop bit).
+It does not emulate the SD card or render the TFT.
+
 Run `make test-peripherals` with Verilator to exercise the LED, keys, and UART without the Quartus simulation libraries.
 
 The replacement CPU starts at `0x200`. The firmware linker scripts place code there, and the build emits word-addressed `.32.mif` images that initialize FPGA RAM in simulation.

@@ -27,7 +27,11 @@ begin
   bus_data_flat_o = bus_data_o;
 end
 
+`ifdef SOC_RUNNER
+sim_boot_ram ram (
+`else
 ram_mem ram (
+`endif
   .clock (clk),
   .address_a (bus_inst_i.Adr[14:2]),
   .wren_a    (bus_inst_i.Cyc &

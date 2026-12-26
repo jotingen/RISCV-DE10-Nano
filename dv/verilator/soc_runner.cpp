@@ -1,0 +1,223 @@
+#include "Vtop.h"
+#include "verilated.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#include <conio.h>
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#else
+#include <poll.h>
+#include <unistd.h>
+#endif
+
+namespace {
+constexpr uint32_t ddr_base = 0x2000000; // HPS port addresses 16-byte lines.
+constexpr uint32_t ddr_lines = 0x400000;
+constexpr uint64_t core_half = 7353, periph_half = 10000, ddr_half = 5000; // ps
+using Line = std::array<uint32_t, 4>;
+
+int input_byte() {
+#ifdef _WIN32
+    if (_isatty(_fileno(stdin))) {
+        if (!_kbhit()) return EOF;
+        const int key = _getch();
+        if (key == 0 || key == 224) {
+            _getch(); // Extended key, not a UART character.
+            return EOF;
+        }
+        return key == '\r' ? '\n' : key;
+    }
+    const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    if (GetFileType(input) == FILE_TYPE_PIPE) {
+        DWORD available = 0;
+        if (!PeekNamedPipe(input, nullptr, 0, nullptr, &available, nullptr) || !available)
+            return EOF;
+    }
+    char byte;
+    return _read(_fileno(stdin), &byte, 1) == 1 ? static_cast<unsigned char>(byte) : EOF;
+#else
+    pollfd input{STDIN_FILENO, POLLIN, 0};
+    unsigned char byte;
+    return poll(&input, 1, 0) > 0 && (input.revents & POLLIN) &&
+           read(STDIN_FILENO, &byte, 1) == 1 ? byte : EOF;
+#endif
+}
+
+unsigned parity(unsigned byte) {
+    byte ^= byte >> 4;
+    byte ^= byte >> 2;
+    return (byte ^ (byte >> 1)) & 1;
+}
+
+class UartConsole {
+    uint64_t tx_sample = 0, tx_period = 0, rx_edge = 0, rx_period = 0, next_poll = 0;
+    unsigned tx_bit = 0, tx_data = 0, rx_frame = 0, rx_bit = 0;
+    bool tx_active = false, rx_active = false;
+
+public:
+    void before_rising(Vtop& top, uint64_t cycle) {
+        if (rx_active && cycle == rx_edge) {
+            if (++rx_bit == 11) rx_active = false;
+            else {
+                top.GPIO_0_03 = (rx_frame >> rx_bit) & 1;
+                rx_edge += rx_period;
+            }
+        }
+        if (rx_active || top.GPIO_0_09 || !top.sim_uart_divisor || cycle < next_poll)
+            return;
+        const int byte = input_byte();
+        if (byte == EOF) {
+            next_poll = cycle + 256;
+            return;
+        }
+        rx_frame = (1u << 10) | (parity(byte) << 9) | (unsigned(byte) << 1);
+        rx_bit = 0;
+        rx_period = uint64_t(top.sim_uart_divisor) + 1;
+        rx_edge = cycle + rx_period;
+        rx_active = true;
+        top.GPIO_0_03 = 0;
+    }
+
+    void after_rising(const Vtop& top, uint64_t cycle) {
+        if (!tx_active) {
+            if (top.GPIO_0_05 || !top.sim_uart_divisor) return;
+            tx_period = uint64_t(top.sim_uart_divisor) + 1;
+            tx_sample = cycle + tx_period / 2;
+            tx_bit = tx_data = 0;
+            tx_active = true;
+            return;
+        }
+        if (cycle != tx_sample) return;
+        const unsigned value = top.GPIO_0_05;
+        if ((tx_bit == 0 && value) ||
+            (tx_bit == 9 && value != parity(tx_data)) || (tx_bit == 10 && !value))
+            throw std::runtime_error("Invalid UART TX frame");
+        if (tx_bit >= 1 && tx_bit <= 8) tx_data |= value << (tx_bit - 1);
+        if (tx_bit++ == 10) {
+            if (std::putchar(tx_data) == EOF || std::fflush(stdout) == EOF)
+                throw std::runtime_error("Cannot write UART output");
+            tx_active = false;
+        } else tx_sample += tx_period;
+    }
+};
+
+void load_ddr(std::vector<Line>& ddr, const std::string& path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) throw std::runtime_error("Cannot open DDR3 image: " + path);
+    char byte;
+    size_t i = 0;
+    while (input.get(byte)) {
+        if (i == ddr.size() * 16) throw std::runtime_error("DDR3 image exceeds 64 MiB");
+        ddr[i / 16][(i % 16) / 4] |= uint32_t(static_cast<unsigned char>(byte)) << (8 * (3 - i % 4));
+        ++i;
+    }
+    if (!input.eof() || input.bad() || i == 0)
+        throw std::runtime_error("Cannot read DDR3 image: " + path);
+}
+
+void ddr_rising(Vtop& top, std::vector<Line>& ddr, Line& response, bool& read_pending) {
+    top.ddr3_avl_rdata_valid = read_pending;
+    for (unsigned i = 0; i < 4; ++i) top.ddr3_avl_rdata[i] = response[i];
+    read_pending = false;
+    if (!top.ddr3_avl_read_req && !top.ddr3_avl_write_req) return;
+    const uint32_t addr = top.ddr3_avl_addr - ddr_base;
+    if (addr >= ddr.size() || top.ddr3_avl_size != 1 ||
+        (top.ddr3_avl_read_req && top.ddr3_avl_write_req))
+        throw std::runtime_error("Unsupported DDR3 access from board model");
+    if (top.ddr3_avl_write_req)
+        for (unsigned i = 0; i < 4; ++i) ddr[addr][i] = top.ddr3_avl_wdata[i];
+    else {
+        response = ddr[addr];
+        read_pending = true;
+    }
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        uint64_t limit = 0;
+        std::string ddr_image;
+        for (int i = 1; i < argc; ++i) {
+            const std::string arg(argv[i]);
+            if (arg == "--help") {
+                std::puts("Usage: soc_sim +boot=<on-chip.bin> [--ddr <image.bin>] [--cycles <N>]");
+                return 0;
+            }
+            if (arg == "--ddr" && i + 1 < argc) ddr_image = argv[++i];
+            else if (arg == "--cycles" && i + 1 < argc) {
+                const std::string count(argv[++i]);
+                size_t parsed;
+                limit = std::stoull(count, &parsed);
+                if (count.empty() || count.find_first_not_of("0123456789") != std::string::npos ||
+                    parsed != count.size() || !limit)
+                    throw std::runtime_error("--cycles requires a positive integer");
+            } else if (arg.compare(0, 6, "+boot=") != 0)
+                throw std::runtime_error("Unknown or incomplete argument: " + arg);
+        }
+#ifdef _WIN32
+        _setmode(_fileno(stdin), _O_BINARY);
+        if (!_isatty(_fileno(stdout))) _setmode(_fileno(stdout), _O_BINARY);
+#endif
+        VerilatedContext context;
+        context.threads(1);
+        context.commandArgs(argc, argv);
+        Vtop top(&context);
+        std::vector<Line> ddr(ddr_lines);
+        if (!ddr_image.empty()) load_ddr(ddr, ddr_image);
+        Line response{};
+        bool read_pending = false;
+        UartConsole uart;
+
+        top.KEY = 2;
+        top.SW = 0;
+        top.ARDUINO_RESET_N = 1;
+        top.ARDUINO_IO_12 = 1; // No SD card on the virtual board.
+        top.ADC_SDO = top.HDMI_TX_INT = top.HPS_DDR3_RZQ = 0;
+        top.GPIO_0_03 = top.GPIO_0_07 = 1;
+        top.FPGA_CLK1_50 = top.FPGA_CLK2_50 = top.FPGA_CLK3_50 = top.DDR3_CLK = 0;
+        top.ddr3_avl_waitrequest = top.ddr3_avl_rdata_valid = 0;
+        top.eval();
+        uint64_t core_at = core_half, periph_at = periph_half, ddr_at = ddr_half, now = 0;
+        uint64_t core = 0, periph = 0;
+        while (!context.gotFinish() && (!limit || core < limit)) {
+            const uint64_t next = std::min({core_at, periph_at, ddr_at});
+            context.timeInc(next - now);
+            now = next;
+            const bool periph_rise = now == periph_at && !top.FPGA_CLK2_50;
+            if (periph_rise) uart.before_rising(top, ++periph);
+            if (now == ddr_at) {
+                if (!top.DDR3_CLK) ddr_rising(top, ddr, response, read_pending);
+                top.DDR3_CLK ^= 1;
+                ddr_at += ddr_half;
+            }
+            if (now == core_at) {
+                top.FPGA_CLK1_50 ^= 1;
+                if (top.FPGA_CLK1_50) ++core;
+                core_at += core_half;
+            }
+            if (now == periph_at) {
+                top.FPGA_CLK2_50 ^= 1;
+                top.FPGA_CLK3_50 = top.FPGA_CLK2_50;
+                periph_at += periph_half;
+            }
+            if (now >= 200000) top.KEY = 3;
+            top.eval();
+            if (periph_rise) uart.after_rising(top, periph);
+        }
+        top.final();
+        return 0;
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "soc_sim: %s\n", error.what());
+        return 1;
+    }
+}
