@@ -42,7 +42,7 @@ def main():
             for lib in LIBRARIES:
                 prepare(source / f"{lib}.v", build / lib)
         subprocess.run([
-            verilator, "--cc", "--exe", "--no-timing", "--no-std-package", "-Wno-fatal",
+            verilator, "--cc", "--exe", "--savable", "--no-timing", "--no-std-package", "-Wno-fatal",
             "--Mdir", str(out), "--top-module", "top",
             "-o", "soc_sim" + exe, "+define+SIM+SOC_RUNNER",
             "-CFLAGS", "-DVL_TIME_CONTEXT",

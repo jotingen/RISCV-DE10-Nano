@@ -18,6 +18,12 @@ class SpiSdCard {
     size_t reply_size = 0, reply_bit = 0;
     bool miso = true;
 
+    uint64_t read_address() const {
+        const uint32_t argument = (uint32_t(command[1]) << 24) |
+            (uint32_t(command[2]) << 16) | (uint32_t(command[3]) << 8) | command[4];
+        return high_capacity ? uint64_t(argument) * sector_size : argument;
+    }
+
     void data_token() {
         reply[reply_size++] = 0xff;
         reply[reply_size++] = 0xfe;
@@ -110,7 +116,7 @@ class SpiSdCard {
             break;
         case 17: {
             if (idle) break;
-            const uint64_t address = high_capacity ? uint64_t(argument) * sector_size : argument;
+            const uint64_t address = read_address();
             if (address % sector_size || address + sector_size > image_size)
                 throw std::runtime_error("SD sector read outside image or unaligned at byte " +
                                          std::to_string(address));
@@ -135,6 +141,28 @@ public:
         if (size <= 0 || uint64_t(size) % sector_size)
             throw std::runtime_error("SD image must contain whole 512-byte sectors: " + path);
         image_size = uint64_t(size);
+    }
+
+    bool starting_partition_read(bool deselected, bool clock) const {
+        // The generated card's first FAT32 partition starts at sector 0x4000.
+        // On the final command bit the opcode and address are already complete.
+        return !idle && !deselected && clock && !last_clock &&
+            command_bits == command.size() * 8 - 1 && command[0] == 0x51 &&
+            read_address() >= 0x4000 * sector_size;
+    }
+
+    template <typename Field>
+    void checkpoint(Field field) {
+        field(idle);
+        field(app_command);
+        field(high_capacity);
+        field(last_clock);
+        field(command);
+        field(command_bits);
+        field(reply);
+        field(reply_size);
+        field(reply_bit);
+        field(miso);
     }
 
     bool step(bool deselected, bool clock, bool mosi) {

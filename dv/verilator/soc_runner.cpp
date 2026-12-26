@@ -1,14 +1,17 @@
 #include "Vtop.h"
 #include "spi_sd_card.h"
 #include "verilated.h"
+#include "verilated_save.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #ifdef _WIN32
@@ -26,6 +29,11 @@ constexpr uint32_t ddr_base = 0x2000000; // HPS port addresses 16-byte lines.
 constexpr uint32_t ddr_lines = 0x400000;
 constexpr uint64_t core_half = 7353, periph_half = 10000, ddr_half = 5000; // ps
 using Line = std::array<uint32_t, 4>;
+
+struct Clocks {
+    uint64_t core_at = core_half, periph_at = periph_half, ddr_at = ddr_half, now = 0;
+    uint64_t core = 0, periph = 0;
+};
 
 int input_byte() {
 #ifdef _WIN32
@@ -147,15 +155,20 @@ void ddr_rising(Vtop& top, std::vector<Line>& ddr, Line& response, bool& read_pe
 int main(int argc, char** argv) {
     try {
         uint64_t limit = 0;
-        std::string ddr_image, sd_image;
+        std::string ddr_image, sd_image, save_state, restore_state;
+        bool custom_boot = false;
         for (int i = 1; i < argc; ++i) {
             const std::string arg(argv[i]);
             if (arg == "--help") {
                 std::puts("Usage: soc_sim [--sd-image <card.img> | --ddr <image.bin>] [+boot=<on-chip.bin>] [--cycles <N>]");
+                std::puts("Launcher options: [--save-boot-state <file> | --restore-boot-state <file>]");
                 return 0;
             }
             if ((arg == "--ddr" || arg == "--sd-image") && i + 1 < argc && argv[i + 1][0] != '\0')
                 (arg == "--ddr" ? ddr_image : sd_image) = argv[++i];
+            else if ((arg == "--save-boot-state" || arg == "--restore-boot-state") &&
+                     i + 1 < argc && argv[i + 1][0] != '\0')
+                (arg == "--save-boot-state" ? save_state : restore_state) = argv[++i];
             else if (arg == "--cycles" && i + 1 < argc) {
                 const std::string count(argv[++i]);
                 size_t parsed;
@@ -163,13 +176,21 @@ int main(int argc, char** argv) {
                 if (count.empty() || count.find_first_not_of("0123456789") != std::string::npos ||
                     parsed != count.size() || !limit)
                     throw std::runtime_error("--cycles requires a positive integer");
-            } else if (arg.compare(0, 6, "+boot=") != 0)
+            } else if (arg.compare(0, 6, "+boot=") == 0)
+                custom_boot = true;
+            else
                 throw std::runtime_error("Unknown or incomplete argument: " + arg);
         }
         if (!sd_image.empty() && !ddr_image.empty())
             throw std::runtime_error("--sd-image and --ddr cannot be used together");
+        if ((!save_state.empty() || !restore_state.empty()) &&
+            (sd_image.empty() || custom_boot || (!save_state.empty() && !restore_state.empty())))
+            throw std::runtime_error("Specify only one boot-state option, with an SD image and the default ROM");
         SpiSdCard sd(sd_image);
 #ifdef _WIN32
+        // Verilator's checkpoint file descriptors use the CRT's default mode.
+        if ((!save_state.empty() || !restore_state.empty()) && _set_fmode(_O_BINARY) != 0)
+            throw std::runtime_error("Cannot enable binary checkpoint I/O");
         _setmode(_fileno(stdin), _O_BINARY);
         if (!_isatty(_fileno(stdout))) _setmode(_fileno(stdout), _O_BINARY);
 #endif
@@ -182,44 +203,91 @@ int main(int argc, char** argv) {
         Line response{};
         bool read_pending = false;
         UartConsole uart;
+        Clocks clocks;
 
-        top.KEY = 2;
-        top.SW = 0;
-        top.ARDUINO_RESET_N = 1;
-        top.ARDUINO_IO_12 = 1;
-        top.ADC_SDO = top.HDMI_TX_INT = top.HPS_DDR3_RZQ = 0;
-        top.GPIO_0_03 = top.GPIO_0_07 = 1;
-        top.FPGA_CLK1_50 = top.FPGA_CLK2_50 = top.FPGA_CLK3_50 = top.DDR3_CLK = 0;
-        top.ddr3_avl_waitrequest = top.ddr3_avl_rdata_valid = 0;
-        top.eval();
-        uint64_t core_at = core_half, periph_at = periph_half, ddr_at = ddr_half, now = 0;
-        uint64_t core = 0, periph = 0;
-        while (!context.gotFinish() && (!limit || core < limit)) {
-            const uint64_t next = std::min({core_at, periph_at, ddr_at});
-            context.timeInc(next - now);
-            now = next;
-            const bool periph_rise = now == periph_at && !top.FPGA_CLK2_50;
-            if (periph_rise) uart.before_rising(top, ++periph);
-            if (now == ddr_at) {
+        auto checkpoint_io = [&](auto bytes) {
+            auto field = [&](auto& value) {
+                static_assert(std::is_trivially_copyable_v<std::remove_reference_t<decltype(value)>>);
+                bytes(&value, sizeof(value));
+            };
+            field(clocks);
+            field(response);
+            field(read_pending);
+            field(uart);
+            sd.checkpoint(field);
+            bytes(ddr.data(), ddr.size() * sizeof(Line));
+        };
+        auto finish_periph_edge = [&] {
+            top.ARDUINO_IO_12 = sd.step(top.ARDUINO_IO_05, top.ARDUINO_IO_13, top.ARDUINO_IO_11);
+            uart.after_rising(top, clocks.periph);
+        };
+        auto starting_partition_read = [&] {
+            return sd.starting_partition_read(top.ARDUINO_IO_05, top.ARDUINO_IO_13);
+        };
+        if (restore_state.empty()) {
+            top.KEY = 2;
+            top.SW = 0;
+            top.ARDUINO_RESET_N = 1;
+            top.ARDUINO_IO_12 = 1;
+            top.ADC_SDO = top.HDMI_TX_INT = top.HPS_DDR3_RZQ = 0;
+            top.GPIO_0_03 = top.GPIO_0_07 = 1;
+            top.FPGA_CLK1_50 = top.FPGA_CLK2_50 = top.FPGA_CLK3_50 = top.DDR3_CLK = 0;
+            top.ddr3_avl_waitrequest = top.ddr3_avl_rdata_valid = 0;
+            top.eval();
+        } else {
+            VerilatedRestore file;
+            file.open(restore_state);
+            if (!file.isOpen()) throw std::runtime_error("Cannot open boot state: " + restore_state);
+            file >> &context >> top;
+            checkpoint_io([&](void* data, size_t size) { file.read(data, size); });
+            file.close();
+            if (!starting_partition_read())
+                throw std::runtime_error("Boot state does not end at the first FAT read");
+            // The saved edge has reached the RTL but not the SD/UART models.
+            finish_periph_edge();
+        }
+        const uint64_t start_core = clocks.core;
+        while (!context.gotFinish() && (!limit || clocks.core - start_core < limit)) {
+            const uint64_t next = std::min({clocks.core_at, clocks.periph_at, clocks.ddr_at});
+            context.timeInc(next - clocks.now);
+            clocks.now = next;
+            const bool periph_rise = next == clocks.periph_at && !top.FPGA_CLK2_50;
+            if (periph_rise) {
+                ++clocks.periph;
+                // Keep the shared checkpoint independent of input queued during boot.
+                if (save_state.empty()) uart.before_rising(top, clocks.periph);
+            }
+            if (next == clocks.ddr_at) {
                 if (!top.DDR3_CLK) ddr_rising(top, ddr, response, read_pending);
                 top.DDR3_CLK ^= 1;
-                ddr_at += ddr_half;
+                clocks.ddr_at += ddr_half;
             }
-            if (now == core_at) {
+            if (next == clocks.core_at) {
                 top.FPGA_CLK1_50 ^= 1;
-                if (top.FPGA_CLK1_50) ++core;
-                core_at += core_half;
+                if (top.FPGA_CLK1_50) ++clocks.core;
+                clocks.core_at += core_half;
             }
-            if (now == periph_at) {
+            if (next == clocks.periph_at) {
                 top.FPGA_CLK2_50 ^= 1;
                 top.FPGA_CLK3_50 = top.FPGA_CLK2_50;
-                periph_at += periph_half;
+                clocks.periph_at += periph_half;
             }
-            if (now >= 200000) top.KEY = 3;
+            if (next >= 200000) top.KEY = 3;
             top.eval();
             if (periph_rise) {
-                top.ARDUINO_IO_12 = sd.step(top.ARDUINO_IO_05, top.ARDUINO_IO_13, top.ARDUINO_IO_11);
-                uart.after_rising(top, periph);
+                if (!save_state.empty() && starting_partition_read()) {
+                    const std::string pending = save_state + ".tmp";
+                    VerilatedSave file;
+                    file.open(pending);
+                    if (!file.isOpen()) throw std::runtime_error("Cannot create boot state: " + pending);
+                    file << &context << top;
+                    checkpoint_io([&](const void* data, size_t size) { file.write(data, size); });
+                    file.close();
+                    if (std::rename(pending.c_str(), save_state.c_str()) != 0)
+                        throw std::runtime_error("Cannot publish boot state: " + save_state);
+                    save_state.clear();
+                }
+                finish_periph_edge();
             }
         }
         top.final();

@@ -64,15 +64,36 @@ In addition to the firmware build
 tools, the simulator needs the Quartus simulation libraries. If Quartus isn't
 on `PATH`, pass `--sim-lib` with the path to Quartus's `eda\sim_lib` directory.
 
+Build the simulator once, then pass it a raw bare-metal binary:
+
+```powershell
+python util\build_soc_sim.py
+python util\run_soc_sim.py C:\path\to\program.bin
+```
+
+The binary must start at DDR3 address `0x10000000` and be no larger than 8 MiB
+so it does not overwrite `boot.scr`. The launcher needs U-Boot's `mkimage` and
+mtools (`mformat` and `mcopy`); it uses the copies under `build\uboot` from
+`util/build_uboot.sh` automatically, or falls back to `PATH`. It creates a temporary SD card image,
+boots it through SPL and U-Boot, and removes the image when the simulator exits.
+The terminal is the UART console. To try it with the repository's echo program,
+run `make sw` and pass `build\sw\tests\ddr3\10_uart_echo.bin` to the launcher.
+
+The first run is slow in RTL simulation. The launcher caches a checkpoint in
+`build\soc-sim` just before U-Boot's first FAT read. Later runs, even with a
+different program, resume there and load from the new SD image. A change to the
+simulator, SPL, or the card's pre-FAT contents bypasses the old checkpoint.
+Use `--cold-boot` to run the full boot chain without the cache. On a resumed
+run, `--cycles` counts from the checkpoint.
+
+For a quicker echo smoke test without U-Boot, use the small `bootloader_sd`
+test loader in place of the default ROM:
+
 ```powershell
 make uart-echo-sd
-python util\build_soc_sim.py
 .\build\soc-sim\soc_sim.exe --sd-image build\sw\tests\ddr3\10_uart_echo.img `
   +boot=build\sw\bootloader\bootloader_sd.bin
 ```
-
-This quick example uses the small `bootloader_sd` test loader in place of the
-default ROM; the U-Boot section below boots the full default chain.
 
 Quartus and the simulator both start the same on-chip boot ROM: upstream
 U-Boot SPL (`sw/uboot/de10nano-spl.bin`, `.32.mif` for Quartus) in the 64 KiB
