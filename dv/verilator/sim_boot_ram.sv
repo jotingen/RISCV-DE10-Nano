@@ -1,18 +1,18 @@
 module sim_boot_ram (
   input logic clock, wren_a, wren_b,
-  input logic [12:0] address_a, address_b,
+  input logic [13:0] address_a, address_b,
   input logic [3:0] byteena_a, byteena_b,
   input logic [31:0] data_a, data_b,
   output logic [31:0] q_a, q_b
 );
-  logic [31:0] words [8192];
+  logic [31:0] words [16384];
   string image;
   integer fd, size;
 
   initial begin
     foreach (words[i]) words[i] = '0;
     if (!$value$plusargs("boot=%s", image))
-      $fatal(1, "Pass +boot=<raw on-chip firmware .bin>");
+      image = "sw/uboot/de10nano-spl.bin";
     fd = $fopen(image, "rb");
     if (fd == 0) $fatal(1, "Cannot open boot image: %s", image);
     // objcopy -O binary starts at the first section (the reset PC, 0x200).

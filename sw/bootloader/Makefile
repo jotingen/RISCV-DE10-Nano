@@ -17,6 +17,10 @@ all : | init  $(OBJ) $(ASSEMBLY) $(OUT) $(OUT_ASSEMBLY) $(BIN)
 
 $(OUT): $(LDSCRIPT)
 
+$(OUTDIR)/bootloader_sd.bin: MIF_FILL = -fill 0x00 0 0x8000
+$(OUTDIR)/bootloader_sd.o $(OUTDIR)/bootloader_sd.s: CCFLAGS += -O2 -march=rv32imc_zicsr_zifencei
+$(OUTDIR)/bootloader_sd.out: CCFLAGS += -Wl,--defsym=__stack=0x8000
+
 init:
 	mkdir -p $(OUTDIR)
 

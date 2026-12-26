@@ -49,7 +49,7 @@ Keep board projects, IP generation inputs, and the generated IP used by builds i
 
 The DE10-Nano uses the [sv-riscv](https://github.com/jotingen/sv-riscv) RV32IMC core over separate instruction and data Wishbone ports. Initialize dependencies with `git submodule update --init --recursive`.
 
-Open `hw/boards/de10nano/quartus/DE10Nano.qpf` in Quartus to build the FPGA. The board top is `hw/boards/de10nano/rtl/top.sv`; no Scala generation step is needed. The Verilator board build uses `hw/boards/de10nano/de10nano.f` with `SIM` defined and the Quartus simulation libraries.
+Run `make sw` before building `hw/boards/de10nano/quartus/DE10Nano.qpf` in the Quartus GUI so the on-chip boot RAM has its firmware image. `make fpga` and the VS Code analysis and full synthesis tasks build the firmware automatically. The board top is `hw/boards/de10nano/rtl/top.sv`; no Scala generation step is needed. The Verilator board build uses `hw/boards/de10nano/de10nano.f` with `SIM` defined and the Quartus simulation libraries.
 
 The VS Code **Compile Altera Files** task uses Python 3.9+. It finds the Intel models via `QUARTUS_SIM_LIB`, `QUARTUS_ROOTDIR`, or a Quartus or Questa installation on `PATH`. If discovery fails, set `QUARTUS_SIM_LIB` to the directory containing `altera_mf.v` and `220model.v`.
 
@@ -65,24 +65,101 @@ tools, the simulator needs the Quartus simulation libraries. If Quartus isn't
 on `PATH`, pass `--sim-lib` with the path to Quartus's `eda\sim_lib` directory.
 
 ```powershell
-make sw
+make uart-echo-sd
 python util\build_soc_sim.py
-.\build\soc-sim\soc_sim.exe +boot=build/sw/bootloader/bootloader_preloaded.bin --ddr build\sw\tests\ddr3\10_uart_echo.bin
+.\build\soc-sim\soc_sim.exe --sd-image build\sw\tests\ddr3\10_uart_echo.img `
+  +boot=build\sw\bootloader\bootloader_sd.bin
 ```
+
+This quick example uses the small `bootloader_sd` test loader in place of the
+default ROM; the U-Boot section below boots the full default chain.
+
+Quartus and the simulator both start the same on-chip boot ROM: upstream
+U-Boot SPL (`sw/uboot/de10nano-spl.bin`, `.32.mif` for Quartus) in the 64 KiB
+on-chip RAM at reset PC `0x200`. SPL initializes the shield's SD card in SPI
+mode through U-Boot's MMC core, loads the next stage into DDR3, and jumps to its
+entry point. On the board, the HPS must initialize DDR3 and enable the
+FPGA-to-SDRAM port before the RISC-V core can use it.
 
 The echo firmware prints `> ` and sends typed input back through the SoC's
 UART. Use Ctrl+C to stop. Input can also come from a pipe; stdout carries UART
 bytes. Use `--cycles N` for a bounded run in automation. The **Run: SoC
 simulator (UART echo)** VS Code task builds and launches this example.
-After building, `python dv\verilator\check_uart_echo.py` checks round-trip
-UART I/O with piped input.
+After building, `python dv\verilator\check_uart_echo.py` checks SD boot and
+round-trip UART I/O with piped input, including a multi-sector payload.
 
-`+boot=` takes a raw on-chip firmware `.bin` linked at the reset PC (`0x200`).
-For programs linked at `0x10000000`, keep `bootloader_preloaded.bin` as the
-boot image and pass the program's raw `.bin` with `--ddr`. The runner models
-the DDR3 Avalon port, not DRAM timing, and bridges the UART at the pin level
-using the firmware's baud divider (8 data bits, even parity, one stop bit).
-It does not emulate the SD card or render the TFT.
+Tests can still use their own smaller firmware: pass `+boot=<on-chip.bin>`
+to override the default SPL in the Verilator runner, or use the existing boot
+RAM initialization override in SVUnit. For debugging without SD boot use
+`+boot=build\sw\bootloader\bootloader_preloaded.bin --ddr <program.bin>`.
+The runner models SPI SD reads and the DDR3 Avalon port, not DRAM timing.
+It bridges UART at the pin level (8 data bits, even parity, one stop bit)
+and does not render the TFT.
+
+### SD boot image format
+
+RISC-V does not specify an SD boot layout. This board follows the
+[U-Boot SPL raw MMC convention](https://docs.u-boot.org/en/latest/usage/spl_boot.html):
+SPL reads an uncompressed RISC-V image in U-Boot's legacy `mkimage` format
+from raw SD sector `0x100` (128 KiB); filesystem partitions can start at
+`0x4000` (8 MiB) or later. SPL checks the header and data CRCs before executing
+the payload. The CRCs detect corruption, not tampering. SPL loads the 64-byte
+header just below the load address, so it needs RAM there; U-Boot loads at
+`0x10200000`.
+
+Use `python util\make_sd_boot_image.py <program.bin> <card.img>` to package a
+different payload. The default load and entry addresses are `0x10000000`;
+`--load` and `--entry` must match the payload's link and entry addresses.
+Payloads linked at the DDR3 base (such as the echo test) leave no room for
+SPL's header copy, so they boot with the `bootloader_sd` test loader via
+`+boot=`. It applies the same header and CRC checks, then starts the payload in
+machine mode with `a0` set to the hart ID and `a1` zero.
+
+### U-Boot second stage
+
+SPL copies U-Boot into DDR3 at `0x10200000`, flushes the caches, and enters
+it in machine mode. U-Boot uses its built-in device tree to configure the UART
+console, CLINT timer, DDR3 memory map and read-only SD card. Both stages share a
+small MMC host driver (`sw/uboot/mmc.c`) for the SoC's SPI SD command engine;
+U-Boot's MMC core handles card setup. U-Boot loads `boot.scr` from the first FAT
+partition (`mmc 0:1`). A missing script leaves the serial prompt available;
+`fatls mmc 0:1` lists the partition.
+
+`util/build_uboot.sh` rebuilds U-Boot v2025.10 and SPL from upstream source with
+this board port and regenerates the committed SPL ROM and U-Boot SD image.
+
+`sw/uboot/de10nano-uboot.img` is the reusable first part of the SD image,
+including padding up to the raw boot sector. To build a complete echo card
+with `mkimage` and mtools on `PATH`:
+
+```powershell
+make uart-echo-uboot-sd
+.\build\soc-sim\soc_sim.exe --sd-image build\sw\uart-echo-uboot.img
+```
+
+With the simulator built, `python dv\verilator\check_uboot.py` exercises the
+complete boot chain and sends a UART message once echo is running.
+
+For another payload, create its own `boot.scr` with `mkimage -T script` and
+pass it and the payload files to `python util\make_uboot_sd.py <card.img>
+<boot.scr> <payload>`. The tool combines the reusable U-Boot image and an MBR
+with a FAT32 partition starting at 8 MiB; do not copy the reusable image into
+the FAT filesystem. The echo example is a non-returning
+bare-metal application; it loads at `0x10000000` and takes ownership of DDR3.
+A bare-metal Doom port could use the same approach. Linux still needs a
+machine-mode NOMMU kernel, a Linux device tree and drivers for this SoC.
+The port does not initialize the HPS DDR controller or bridge, or provide
+TFT, network, or SD write support.
+
+To rebuild the second stage, extract
+[U-Boot v2025.10](https://github.com/u-boot/u-boot/tree/v2025.10) into a
+disposable directory and run `bash util/build_uboot.sh <source-dir>` in a POSIX
+build environment with U-Boot's host dependencies and a RISC-V GCC toolchain
+on `PATH` (set `CROSS_COMPILE` if its prefix isn't `riscv-none-elf-`). The
+linker must support RV32 PIE; set `UBOOT_LD=ld.lld` if the toolchain's linker
+doesn't. The script installs the board port into that source tree and writes
+the reusable image. U-Boot itself is licensed under GPL-2.0-or-later; the
+linked upstream release and this tree's board port are its source.
 
 Run `make test-peripherals` with Verilator to exercise the LED, keys, and UART without the Quartus simulation libraries.
 

@@ -33,14 +33,14 @@ sim_boot_ram ram (
 ram_mem ram (
 `endif
   .clock (clk),
-  .address_a (bus_inst_i.Adr[14:2]),
+  .address_a (bus_inst_i.Adr[15:2]),
   .wren_a    (bus_inst_i.Cyc &
               bus_inst_i.Stb &
               bus_inst_i.We),
   .byteena_a (bus_inst_i.Sel[3:0]),
   .data_a    (bus_inst_i.Data[31:0]),
   .q_a       (q_a),
-  .address_b (bus_data_i.Adr[14:2]),
+  .address_b (bus_data_i.Adr[15:2]),
   .wren_b    (bus_data_i.Cyc &
               bus_data_i.Stb &
               bus_data_i.We),

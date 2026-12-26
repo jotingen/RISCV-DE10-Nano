@@ -14,6 +14,8 @@
 	mkdir -p $(dir $@)
 	$(OBJDUMP) -d -M numeric $(patsubst %$(OUT_ASSEMBLY_SUFFIX),%$(OUT_SUFFIX),$@) > $@
 
+MIF_FILL ?= -fill 0x00 -within $(patsubst %$(BIN_SUFFIX),%$(HEX_SUFFIX),$@) -intel -range-padding 4
+
 %$(BIN_SUFFIX) :
 	mkdir -p $(dir $@)
 	$(OBJCOPY) -O binary $(patsubst %$(BIN_SUFFIX),%$(OUT_SUFFIX),$@) $@
@@ -24,5 +26,5 @@
 	$(OBJCOPY) -O verilog --interleave=4 -b 2 $(patsubst %$(BIN_SUFFIX),%$(OUT_SUFFIX),$@) $(patsubst %$(BIN_SUFFIX),%$(VERILOG2_SUFFIX),$@)
 	$(OBJCOPY) -O verilog --interleave=4 -b 3 $(patsubst %$(BIN_SUFFIX),%$(OUT_SUFFIX),$@) $(patsubst %$(BIN_SUFFIX),%$(VERILOG3_SUFFIX),$@)
 	$(OBJCOPY) -O ihex                        $(patsubst %$(BIN_SUFFIX),%$(OUT_SUFFIX),$@) $(patsubst %$(BIN_SUFFIX),%$(HEX_SUFFIX),$@)
-	srec_cat $(patsubst %$(BIN_SUFFIX),%$(HEX_SUFFIX),$@) -intel -fill 0x00 -within $(patsubst %$(BIN_SUFFIX),%$(HEX_SUFFIX),$@) -intel -range-padding 4 -output $(patsubst %$(BIN_SUFFIX),%.32.mif,$@) -Memory_Initialization_File 32 -line-length=16
+	srec_cat $(patsubst %$(BIN_SUFFIX),%$(HEX_SUFFIX),$@) -intel $(MIF_FILL) -output $(patsubst %$(BIN_SUFFIX),%.32.mif,$@) -Memory_Initialization_File 32 -line-length=16
 

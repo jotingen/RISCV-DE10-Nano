@@ -1,11 +1,7 @@
 //CRC generation code improted from: https://github.com/hazelnusse/crc7/blob/master/crc7.cc
-#include <stdio.h>
-
 #include "csr.h"
 #include "sdcard.h"
 #include "display.h"
-
-#define LED             (*((volatile unsigned int *) (0xC0000000)))
 
 #define SDCARD_NOOP        (*((volatile uint32_t *) (0xC4000000)))
 #define SDCARD_CMD_SEND    (*((volatile uint32_t *) (0xC4000004)))
@@ -14,6 +10,7 @@
 #define SDCARD_RSP_ARRIVED (*((volatile uint32_t *) (0xC4000010)))
 #define SDCARD_RSP_LO      (*((volatile uint32_t *) (0xC4000014)))
 #define SDCARD_RSP_HI      (*((volatile uint32_t *) (0xC4000018)))
+#define SDCARD_STATUS     (*((volatile uint32_t *) (0xC400001C)))
 #define SDCARD_SCK_DIV     (*((volatile uint32_t *) (0xC4000020)))
 
 uint8_t CRCCheckEnable = 1;
@@ -207,6 +204,52 @@ void SD_printR7(uint8_t *res)
 
 void sdcard_set_sck_div(uint16_t div) {
   SDCARD_SCK_DIV = div;
+}
+
+bool sdcard_init_spi(bool *block_addressed) {
+  sdcard_set_sck_div(SDCARD_SCK_DIV_INIT);
+  sdcard_crc_check_on();
+  SDCARD_STATUS = 3; // Clear sticky response/data timeout flags.
+
+  unsigned tries = 0;
+  while (sdcard_cmd(genSDCardMsg(0, 0), 1, 0) != 1)
+    if (++tries == 8)
+      return false;
+
+  const uint64_t r7 = sdcard_cmd(genSDCardMsg(8, 0x1aa), 5, 0);
+  const bool v2 = r7 == 0x01000001aaull;
+  if (!v2 && (r7 >> 32) != 5)
+    return false;
+
+  for (tries = 0; tries < 4096; ++tries) {
+    if (sdcard_cmd(genSDCardMsg(55, 0), 1, 0) > 1)
+      return false;
+    const uint64_t r1 = sdcard_cmd(genSDCardMsg(41, v2 ? 0x40000000u : 0), 1, 0);
+    if (r1 == 0)
+      break;
+    if (r1 != 1)
+      return false;
+  }
+  if (tries == 4096)
+    return false;
+
+  const uint64_t r3 = sdcard_cmd(genSDCardMsg(58, 0), 5, 0);
+  if ((r3 >> 32) || !(r3 & 0x80000000u))
+    return false;
+  *block_addressed = v2 && (r3 & 0x40000000u);
+  if (!*block_addressed && sdcard_cmd(genSDCardMsg(16, 512), 1, 0) != 0)
+    return false;
+
+  sdcard_set_sck_div(SDCARD_SCK_DIV_FAST);
+  return true;
+}
+
+bool sdcard_read_block(uint32_t lba, bool block_addressed) {
+  if (!block_addressed && lba > UINT32_MAX / 512)
+    return false;
+  SDCARD_STATUS = 3;
+  const uint32_t address = block_addressed ? lba : lba * 512;
+  return sdcard_cmd(genSDCardMsg(17, address), 1, 1) == 0 && !SDCARD_STATUS;
 }
 
 void sdcard_on(void) {

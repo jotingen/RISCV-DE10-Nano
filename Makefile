@@ -11,6 +11,17 @@ all: sw test
 sw:
 	$(MAKE) -C sw
 
+.PHONY: uart-echo-sd
+uart-echo-sd: sw
+	$(PYTHON) util/make_sd_boot_image.py build/sw/tests/ddr3/10_uart_echo.bin build/sw/tests/ddr3/10_uart_echo.img
+
+MKIMAGE ?= mkimage
+.PHONY: uart-echo-uboot-sd
+uart-echo-uboot-sd: sw
+	sed 's/\r$$//' sw/uboot/echo.cmd > build/sw/echo.cmd
+	$(MKIMAGE) -A riscv -O u-boot -T script -C none -n "DE10 UART echo" -d build/sw/echo.cmd build/sw/boot.scr
+	$(PYTHON) util/make_uboot_sd.py build/sw/uart-echo-uboot.img build/sw/boot.scr build/sw/tests/ddr3/10_uart_echo.bin
+
 # Questa/ModelSim SVUnit regression; pass TESTS=dv/soc (etc.) to narrow it.
 TESTS ?= dv
 .PHONY: test
@@ -36,7 +47,7 @@ rvfimon:
 
 # Full Quartus compile of the selected board project.
 .PHONY: fpga
-fpga:
+fpga: sw
 	cd $(QUARTUS_DIR) && quartus_sh --flow compile DE10Nano -c DE10Nano
 
 .PHONY: clean

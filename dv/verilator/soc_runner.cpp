@@ -1,4 +1,5 @@
 #include "Vtop.h"
+#include "spi_sd_card.h"
 #include "verilated.h"
 
 #include <algorithm>
@@ -146,14 +147,15 @@ void ddr_rising(Vtop& top, std::vector<Line>& ddr, Line& response, bool& read_pe
 int main(int argc, char** argv) {
     try {
         uint64_t limit = 0;
-        std::string ddr_image;
+        std::string ddr_image, sd_image;
         for (int i = 1; i < argc; ++i) {
             const std::string arg(argv[i]);
             if (arg == "--help") {
-                std::puts("Usage: soc_sim +boot=<on-chip.bin> [--ddr <image.bin>] [--cycles <N>]");
+                std::puts("Usage: soc_sim [--sd-image <card.img> | --ddr <image.bin>] [+boot=<on-chip.bin>] [--cycles <N>]");
                 return 0;
             }
-            if (arg == "--ddr" && i + 1 < argc) ddr_image = argv[++i];
+            if ((arg == "--ddr" || arg == "--sd-image") && i + 1 < argc && argv[i + 1][0] != '\0')
+                (arg == "--ddr" ? ddr_image : sd_image) = argv[++i];
             else if (arg == "--cycles" && i + 1 < argc) {
                 const std::string count(argv[++i]);
                 size_t parsed;
@@ -164,6 +166,9 @@ int main(int argc, char** argv) {
             } else if (arg.compare(0, 6, "+boot=") != 0)
                 throw std::runtime_error("Unknown or incomplete argument: " + arg);
         }
+        if (!sd_image.empty() && !ddr_image.empty())
+            throw std::runtime_error("--sd-image and --ddr cannot be used together");
+        SpiSdCard sd(sd_image);
 #ifdef _WIN32
         _setmode(_fileno(stdin), _O_BINARY);
         if (!_isatty(_fileno(stdout))) _setmode(_fileno(stdout), _O_BINARY);
@@ -181,7 +186,7 @@ int main(int argc, char** argv) {
         top.KEY = 2;
         top.SW = 0;
         top.ARDUINO_RESET_N = 1;
-        top.ARDUINO_IO_12 = 1; // No SD card on the virtual board.
+        top.ARDUINO_IO_12 = 1;
         top.ADC_SDO = top.HDMI_TX_INT = top.HPS_DDR3_RZQ = 0;
         top.GPIO_0_03 = top.GPIO_0_07 = 1;
         top.FPGA_CLK1_50 = top.FPGA_CLK2_50 = top.FPGA_CLK3_50 = top.DDR3_CLK = 0;
@@ -212,7 +217,10 @@ int main(int argc, char** argv) {
             }
             if (now >= 200000) top.KEY = 3;
             top.eval();
-            if (periph_rise) uart.after_rising(top, periph);
+            if (periph_rise) {
+                top.ARDUINO_IO_12 = sd.step(top.ARDUINO_IO_05, top.ARDUINO_IO_13, top.ARDUINO_IO_11);
+                uart.after_rising(top, periph);
+            }
         }
         top.final();
         return 0;

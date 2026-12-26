@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: GPL-2.0+ */
+#ifndef RISCV_DE10_NANO_CONFIG_H
+#define RISCV_DE10_NANO_CONFIG_H
+
+#define CFG_SYS_SDRAM_BASE 0x10000000
+#define RISCV_MMODE_TIMERBASE 0x02000000
+#define RISCV_MMODE_TIMEROFF 0xbff8
+#define RISCV_MMODE_TIMER_FREQ 50000000
+
+#ifdef CONFIG_XPL_BUILD
+/* SPL reads the low word of CLINT mtime instead of a DM timer driver. */
+#define CFG_SYS_TIMER_RATE RISCV_MMODE_TIMER_FREQ
+#define CFG_SYS_TIMER_COUNTER \
+	((void __iomem *)(RISCV_MMODE_TIMERBASE + RISCV_MMODE_TIMEROFF))
+#endif
+
+#endif

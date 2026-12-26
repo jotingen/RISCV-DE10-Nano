@@ -1022,6 +1022,7 @@ set_global_assignment -name SIGNALTAP_FILE DE10Nano.stp
 set_global_assignment -name CDF_FILE DE10NanoFast.cdf
 set_global_assignment -name QIP_FILE ip/soc_system/soc_system/synthesis/soc_system.qip
 set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ram_mem/ram_mem.qip
+set_global_assignment -name VERILOG_MACRO "DE10_SD_BOOT=1"
 set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ram_debug/ram_debug.qip
 
 

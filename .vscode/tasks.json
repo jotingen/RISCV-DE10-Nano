@@ -98,16 +98,23 @@
 			"problemMatcher": ["$gcc"]
 		},
 		{
+			"label": "Build: UART echo SD image",
+			"type": "process",
+			"command": "make",
+			"args": ["uart-echo-sd"],
+			"problemMatcher": []
+		},
+		{
 			"label": "Run: SoC simulator (UART echo)",
-			"detail": "Run the DDR3 UART echo firmware in an interactive terminal",
+			"detail": "Boot the UART echo firmware from a virtual SPI SD card",
 			"type": "process",
 			"command": "${workspaceFolder}\\build\\soc-sim\\soc_sim.exe",
 			"args": [
-				"+boot=build/sw/bootloader/bootloader_preloaded.bin",
-				"--ddr", "build\\sw\\tests\\ddr3\\10_uart_echo.bin"
+				"--sd-image", "build\\sw\\tests\\ddr3\\10_uart_echo.img",
+				"+boot=build\\sw\\bootloader\\bootloader_sd.bin"
 			],
 			"dependsOrder": "sequence",
-			"dependsOn": ["Build: SoC simulator (Verilator)", "Build: Firmware"],
+			"dependsOn": ["Build: SoC simulator (Verilator)", "Build: UART echo SD image"],
 			"problemMatcher": []
 		},
 
@@ -171,6 +178,7 @@
 			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus" },
 			"command": "quartus_map",
 			"args": ["--read_settings_files=on", "--write_settings_files=off", "DE10Nano", "-c", "DE10Nano"],
+			"dependsOn": "Build: Firmware",
 			"group": "build",
 			"problemMatcher": []
 		},
@@ -208,6 +216,7 @@
 			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus" },
 			"command": "quartus_sh",
 			"args": ["--flow", "compile", "DE10Nano", "-c", "DE10Nano"],
+			"dependsOn": "Build: Firmware",
 			"group": "build",
 			"problemMatcher": []
 		},
