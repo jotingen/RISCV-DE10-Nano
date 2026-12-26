@@ -14,6 +14,7 @@
 #define SDCARD_RSP_ARRIVED (*((volatile uint32_t *) (0xC4000010)))
 #define SDCARD_RSP_LO      (*((volatile uint32_t *) (0xC4000014)))
 #define SDCARD_RSP_HI      (*((volatile uint32_t *) (0xC4000018)))
+#define SDCARD_SCK_DIV     (*((volatile uint32_t *) (0xC4000020)))
 
 uint8_t CRCCheckEnable = 1;
 uint8_t CRCTableGenerated = 0;
@@ -204,6 +205,10 @@ void SD_printR7(uint8_t *res)
     console_puts("\n");
 }
 
+void sdcard_set_sck_div(uint16_t div) {
+  SDCARD_SCK_DIV = div;
+}
+
 void sdcard_on(void) {
 
   uint64_t message;
@@ -214,6 +219,9 @@ void sdcard_on(void) {
   if(CRCCheckEnable) {
     generateCRCTable();
   }
+
+  // The SD spec limits SCK to 400 kHz until the card leaves the idle state.
+  sdcard_set_sck_div(SDCARD_SCK_DIV_INIT);
 
 
   //CMD0
@@ -345,6 +353,8 @@ void sdcard_on(void) {
   //display_write();
   //console_puts("Ready...");
   //display_write;
+
+  sdcard_set_sck_div(SDCARD_SCK_DIV_FAST);
 
   return;
 }

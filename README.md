@@ -244,7 +244,7 @@ The core is machine-mode only with no MMU, so the target is a NOMMU M-mode kerne
 |'hC400_0014 | Cmd Rsp [31:0]|
 |'hC400_0018 | Cmd Rsp [47:32]|
 |'hC400_001C | Status (write 1 to clear): [0] response timeout, [1] data token timeout|
-|'hC400_0020 | SPI SCK divider [15:0]: SCK = 50 MHz / (divider + 1), reset 6 (about 7.1 MHz). Use about 124 (400 kHz) during card initialization|
+|'hC400_0020 | SPI SCK divider [15:0]: SCK = 50 MHz / (divider + 1), reset 6 (about 7.1 MHz). Use about 124 (400 kHz) during card initialization; `sdcard_on()` in `sw/lib/sdcard.c` does this and restores 6 afterwards|
 |'hC400_0200 - 'hC400_040F | Data buffer (512-byte block, CRC and padding)|
 
 ## DDR3 Caching

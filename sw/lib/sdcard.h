@@ -7,6 +7,11 @@
 static volatile uint8_t * const SDCARD_DATA_8B = (volatile uint8_t *) 0xC4000200;
 static volatile uint32_t * const SDCARD_DATA = (volatile uint32_t *) 0xC4000200;
 
+// SCK = 50 MHz / (div + 1)
+#define SDCARD_SCK_DIV_INIT 124  // 400 kHz for card initialization
+#define SDCARD_SCK_DIV_FAST 6    // ~7.1 MHz, the hardware reset value
+
+extern void     sdcard_set_sck_div(uint16_t div);
 extern void     sdcard_crc_check_on(void);
 extern void     sdcard_crc_check_off(void);
 extern void     sdcard_on(void);
