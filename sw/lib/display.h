@@ -48,6 +48,18 @@ extern display_pixel_t dispbuff_read_pixel(uint16_t x, uint16_t y);
 
 extern void     display_write(void);
 
+typedef enum {
+    FRAMEBUFFER_RGB565,
+    FRAMEBUFFER_XRGB8888
+} framebuffer_format_t;
+
+void framebuffer_init(void);
+// Submit a rectangle from a 480x320 DDR3 buffer. Hardware cleans the affected
+// range before reading it. Do not modify the submitted pixels until completion.
+int framebuffer_submit(const void *buffer, uint16_t stride, framebuffer_format_t format,
+                       uint16_t x, uint16_t y, uint16_t width, uint16_t height);
+int framebuffer_wait(void);
+
 struct console_index_t console_curser(void);
 void console_curser_set(struct console_index_t index);
 void console_clear();

@@ -20,6 +20,8 @@ module l2_cache #(
 
   input  logic flush_start,
   output logic flush_done,
+  input  logic selective,
+  input  logic [ADDR_W-1:4] clean_first, clean_last,
 
   input  logic [1:0][$bits(wishbone_pkg::dst_req_t)-1:0] port_flat_i,
   output logic [1:0][$bits(wishbone_pkg::dst_rsp_t)-1:0] port_flat_o,
@@ -84,6 +86,8 @@ logic [1:0]             accept;
 logic                   walking;
 logic                   walk_is_flush;
 logic [SET_W-1:0]       walk_set;
+logic [SET_W-1:0]       walk_end;
+logic                   walk_dirty;
 logic [WAY_W-1:0]       walk_way;
 logic                   flush_pending;
 
@@ -204,6 +208,10 @@ always_comb begin
   lookup_victim_dirty = tag_q[lookup_victim].valid & tag_q[lookup_victim].dirty;
 end
 
+assign walk_dirty = walk_is_flush && tag_q[walk_way].valid && tag_q[walk_way].dirty &&
+                    (!selective || ({tag_q[walk_way].tag, walk_set} >= clean_first &&
+                                    {tag_q[walk_way].tag, walk_set} <= clean_last));
+
 // Memory-side master.
 always_comb begin
   mem_o     = '0;
@@ -235,12 +243,12 @@ always_comb begin
   case (state)
     S_LOOKUP:
       if (hit) begin
-        mru_we = 1'b1;
+        mru_we = !req.Tga;
         if (req.We) begin
           tag_we[hit_way]  = 1'b1;
           data_we[hit_way] = 1'b1;
         end
-      end else if (req.We && !lookup_victim_dirty) begin
+      end else if (req.We && !req.Tga && !lookup_victim_dirty) begin
         mru_we                 = 1'b1;
         tag_we[lookup_victim]  = 1'b1;
         data_we[lookup_victim] = 1'b1;
@@ -251,7 +259,7 @@ always_comb begin
           waddr             = walk_set;
           tag_wdata         = '{valid: 1'b1, dirty: 1'b0, tag: victim_line[ADDR_W-5:SET_W]};
           tag_we[walk_way]  = 1'b1;
-        end else if (req.We) begin
+        end else if (req.We && !req.Tga) begin
           mru_we              = 1'b1;
           mru_wdata           = mru_update(mru_q, victim_way);
           tag_we[victim_way]  = 1'b1;
@@ -281,7 +289,7 @@ end
 
 always_ff @(posedge clk) begin
   logic walk_last_set;
-  walk_last_set = walk_set == SET_W'(SETS-1);
+  walk_last_set = walk_set == walk_end;
 
   rsp_ack    <= 1'b0;
   flush_done <= 1'b0;
@@ -298,26 +306,32 @@ always_ff @(posedge clk) begin
 
   case (state)
     S_IDLE:
-      if (req_valid || |accept) begin
-        state <= S_LOOKUP;
-      end else if (flush_pending) begin
+      if (flush_pending) begin
         flush_pending <= 1'b0;
         walking       <= 1'b1;
         walk_is_flush <= 1'b1;
-        walk_set      <= '0;
+        walk_set      <= selective ? SET_W'(clean_first) : '0;
+        walk_end      <= !selective ? '1 :
+                         clean_last - clean_first >= (ADDR_W-4)'(SETS-1) ?
+                         SET_W'(clean_first) - 1'b1 : SET_W'(clean_last);
         walk_way      <= '0;
         state         <= S_WALK_RD;
-      end
+      end else if (req_valid || |accept) state <= S_LOOKUP;
 
     S_LOOKUP: begin
       rsp_tga <= req.Tga;
       rsp_tgd <= req.Tgd;
       rsp_tgc <= req.Tgc;
-      if (hit || (req.We && !lookup_victim_dirty)) begin
+      if (hit || (req.We && !req.Tga && !lookup_victim_dirty)) begin
         rsp_ack   <= 1'b1;
         rsp_data  <= data_q[hit_way];
         req_valid <= 1'b0;
         state     <= S_IDLE;
+      end else if (req.We && req.Tga) begin
+        // A selective L1D writeback missing L2 goes straight to memory.
+        victim_line <= req.Adr[ADDR_W-1:4];
+        victim_data <= req.Data;
+        state       <= S_WB;
       end else begin
         victim_way  <= lookup_victim;
         victim_line <= {tag_q[lookup_victim].tag, set_of(req.Adr)};
@@ -369,7 +383,7 @@ always_ff @(posedge clk) begin
       state <= S_WALK_CHK;
 
     S_WALK_CHK:
-      if (walk_is_flush && tag_q[walk_way].valid && tag_q[walk_way].dirty) begin
+      if (walk_dirty) begin
         victim_line <= {tag_q[walk_way].tag, walk_set};
         victim_data <= data_q[walk_way];
         state       <= S_WB;
@@ -397,6 +411,7 @@ always_ff @(posedge clk) begin
     walking       <= 1'b1;
     walk_is_flush <= 1'b0;
     walk_set      <= '0;
+    walk_end      <= '1;
     walk_way      <= '0;
     flush_pending <= 1'b0;
     req_valid     <= 1'b0;

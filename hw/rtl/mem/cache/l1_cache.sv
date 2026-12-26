@@ -24,6 +24,8 @@ module l1_cache #(
 
   input  logic flush_start,
   output logic flush_done,
+  input  logic selective,
+  input  logic [ADDR_W-1:4] clean_first, clean_last,
 
   input  logic [$bits(wishbone_pkg::bus_req_t)-1:0] bus_flat_i,
   output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] bus_flat_o,
@@ -83,6 +85,8 @@ logic                   walking;
 logic                   walk_wb;
 logic                   walk_is_flush;
 logic [IDX_W-1:0]       walk_idx;
+logic [IDX_W-1:0]       walk_end;
+logic                   walk_dirty;
 logic                   flush_pending;
 
 logic [ADDR_W-5:0]      victim_line;
@@ -105,6 +109,10 @@ logic [1:0]             word;
 logic [127:0]           fill_line;
 logic [127:0]           req_line;
 logic [15:0]            req_be;
+
+assign walk_dirty = walk_wb && tag_q.valid && tag_q.dirty &&
+                    (!selective || ({tag_q.tag, walk_idx} >= clean_first &&
+                                    {tag_q.tag, walk_idx} <= clean_last));
 
 cache_ram #(.DEPTH(LINES), .WIDTH($bits(tag_t))) tag_ram (
   .clk   (clk),
@@ -158,6 +166,7 @@ always_comb begin
     dst_o.We   = 1'b1;
     dst_o.Adr  = 32'({victim_line, 4'd0});
     dst_o.Data = victim_data;
+    dst_o.Tga  = walking && selective; // L2 must not allocate on a clean miss.
   end
   if (state == S_FILL) begin
     dst_o.Cyc  = 1'b1;
@@ -192,7 +201,7 @@ always_comb begin
         data_be    = '1;
       end
     S_WALK_CHK:
-      if (!(walk_wb && tag_q.valid && tag_q.dirty)) begin
+      if (!(selective && walk_is_flush) && !walk_dirty) begin
         tag_we    = 1'b1;
         tag_waddr = walk_idx;
       end
@@ -200,6 +209,8 @@ always_comb begin
       if (walking && dst_i.Ack) begin
         tag_we    = 1'b1;
         tag_waddr = walk_idx;
+        if (selective)
+          tag_wdata = '{valid:1'b1, dirty:1'b0, tag:victim_line[ADDR_W-5:IDX_W]};
       end
     default: ;
   endcase
@@ -220,16 +231,17 @@ always_ff @(posedge clk) begin
 
   case (state)
     S_IDLE:
-      if (req_valid || accept) begin
-        state <= S_LOOKUP;
-      end else if (flush_pending) begin
+      if (flush_pending) begin
         flush_pending <= 1'b0;
         walking       <= 1'b1;
         walk_wb       <= !READ_ONLY;
         walk_is_flush <= 1'b1;
-        walk_idx      <= '0;
+        walk_idx      <= selective ? IDX_W'(clean_first) : '0;
+        walk_end      <= !selective ? '1 :
+                         clean_last - clean_first >= (ADDR_W-4)'(LINES-1) ?
+                         IDX_W'(clean_first) - 1'b1 : IDX_W'(clean_last);
         state         <= S_WALK_RD;
-      end
+      end else if (req_valid || accept) state <= S_LOOKUP;
 
     S_LOOKUP: begin
       rsp_tga <= req.Tga;
@@ -260,7 +272,7 @@ always_ff @(posedge clk) begin
         state    <= walking ? S_WALK_RD : S_FILL;
         if (walking) begin
           walk_idx <= walk_idx + 1'b1;
-          if (walk_idx == IDX_W'(LINES-1)) begin
+          if (walk_idx == walk_end) begin
             walking    <= 1'b0;
             flush_done <= walk_is_flush;
             state      <= S_IDLE;
@@ -285,14 +297,14 @@ always_ff @(posedge clk) begin
       state <= S_WALK_CHK;
 
     S_WALK_CHK:
-      if (walk_wb && tag_q.valid && tag_q.dirty) begin
+      if (walk_dirty) begin
         victim_line <= {tag_q.tag, walk_idx};
         victim_data <= data_q;
         state       <= S_WB;
       end else begin
         walk_idx <= walk_idx + 1'b1;
         state    <= S_WALK_RD;
-        if (walk_idx == IDX_W'(LINES-1)) begin
+        if (walk_idx == walk_end) begin
           walking    <= 1'b0;
           flush_done <= walk_is_flush;
           state      <= S_IDLE;
@@ -309,6 +321,7 @@ always_ff @(posedge clk) begin
     walk_wb       <= 1'b0;
     walk_is_flush <= 1'b0;
     walk_idx      <= '0;
+    walk_end      <= '1;
     flush_pending <= 1'b0;
     req_valid     <= 1'b0;
     line_acc      <= 1'b0;

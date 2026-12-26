@@ -5,6 +5,13 @@ module waveshare_tft_touch_shield (
   input  logic           clk,
   input  logic           rst,
   output logic           arst,
+  input  logic           core_clk,
+  input  logic           core_rst,
+  output wishbone_pkg::dst_req_t framebuffer_req,
+  input  wishbone_pkg::dst_rsp_t framebuffer_rsp,
+  output logic framebuffer_clean_start,
+  output logic [25:4] framebuffer_clean_first, framebuffer_clean_last,
+  input logic framebuffer_clean_done,
 
   input  logic [$bits(wishbone_pkg::bus_req_t)-1:0] touchpad_data_flat_i,
   output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] touchpad_data_flat_o,
@@ -162,21 +169,15 @@ logic sdcard_MOSI;
 
 
 //Display
-ILI9486 display (
-  .clk (clk),
-  .rst (rst),
-
-  .SPIReq  (display_SPIReq),
-  .SPIAck  (display_SPIAck),
-  .SPIDone (display_SPIDone),
-
-  .SCK     (display_SCK),
-  .CS      (display_CS),
-  .RS_DC   (display_RS_DC),
-  .DATA    (display_MOSI),
-
-  .bus_data_flat_i          (display_data_i),   
-  .bus_data_flat_o          (display_data_o)
+framebuffer display (
+  .clk(core_clk), .rst(core_rst),
+  .spi_clk(clk), .spi_rst(rst),
+  .spi_req(display_SPIReq), .spi_ack(display_SPIAck), .spi_done(display_SPIDone),
+  .sck(display_SCK), .cs(display_CS), .dc(display_RS_DC), .mosi(display_MOSI),
+  .bus_req(display_data_i), .bus_rsp(display_data_o),
+  .mem_req(framebuffer_req), .mem_rsp(framebuffer_rsp),
+  .clean_start(framebuffer_clean_start), .clean_done(framebuffer_clean_done),
+  .clean_first(framebuffer_clean_first), .clean_last(framebuffer_clean_last)
 );
 
 //Display Buffer

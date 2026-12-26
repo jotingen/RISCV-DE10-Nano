@@ -322,8 +322,8 @@ wishbone_pkg::bus_req_t mmc_uart_inst;
 wishbone_pkg::bus_req_t mmc_touchpad_inst;
 wishbone_pkg::bus_rsp_t touchpad_mmc_inst;
 
-wishbone_pkg::bus_req_t mmc_display_inst;
-wishbone_pkg::bus_rsp_t display_mmc_inst;
+wishbone_pkg::bus_req_t mmc_display_data;
+wishbone_pkg::bus_rsp_t display_mmc_data;
 
 wishbone_pkg::bus_req_t mmc_displaybuff_inst;
 wishbone_pkg::bus_rsp_t displaybuff_mmc_inst;
@@ -655,6 +655,8 @@ assign rvfi_csr_minstret_wdata = '0;
   
     .mmc_sdcard_flat_o (mmc_sdcard_inst),
     .sdcard_mmc_flat_i  ('0),
+    .mmc_display_o     (),
+    .display_mmc_i     ('0),
   
     .mmc_debug_flat_o  (mmc_debug_inst),
     .debug_mmc_flat_i  (debug_mmc_inst),
@@ -690,6 +692,8 @@ assign rvfi_csr_minstret_wdata = '0;
   
     .mmc_sdcard_flat_o (mmc_sdcard_data),
     .sdcard_mmc_flat_i (sdcard_mmc_data),
+    .mmc_display_o     (mmc_display_data),
+    .display_mmc_i     (display_mmc_data),
   
     .mmc_debug_flat_o  (mmc_debug_data),
     .debug_mmc_flat_i  (debug_mmc_data),
@@ -714,6 +718,10 @@ assign rvfi_csr_minstret_wdata = '0;
   // the whole hierarchy.
   wishbone_pkg::dst_req_t cache_ddr3_req;
   wishbone_pkg::dst_rsp_t ddr3_cache_rsp;
+  wishbone_pkg::dst_req_t framebuffer_req, shared_ddr3_req;
+  wishbone_pkg::dst_rsp_t framebuffer_rsp, shared_ddr3_rsp;
+  logic framebuffer_clean_start, framebuffer_clean_done;
+  logic [25:4] framebuffer_clean_first, framebuffer_clean_last;
   logic                   ddr3_flush_start;
   logic                   ddr3_flush_done;
 
@@ -737,11 +745,22 @@ assign rvfi_csr_minstret_wdata = '0;
     .flush_start     (ddr3_flush_start),
     .flush_done      (ddr3_flush_done),
     .bus_inst_flat_i (mmc_ddr3_inst),
+    .clean_start     (framebuffer_clean_start),
+    .clean_done      (framebuffer_clean_done),
+    .clean_first     (framebuffer_clean_first),
+    .clean_last      (framebuffer_clean_last),
     .bus_inst_flat_o (ddr3_mmc_inst),
     .bus_data_flat_i (mmc_ddr3_data),
     .bus_data_flat_o (ddr3_mmc_data),
     .mem_flat_o      (cache_ddr3_req),
     .mem_flat_i      (ddr3_cache_rsp)
+  );
+
+  ddr3_line_arb ddr3_arb (
+    .clk(clk), .rst(rst),
+    .cpu_req(cache_ddr3_req), .cpu_rsp(ddr3_cache_rsp),
+    .display_req(framebuffer_req), .display_rsp(framebuffer_rsp),
+    .mem_req(shared_ddr3_req), .mem_rsp(shared_ddr3_rsp)
   );
 
   ddr3 ddr3 (
@@ -758,8 +777,8 @@ assign rvfi_csr_minstret_wdata = '0;
     .ddr3_avl_write_req   (ddr3_avl_write_req),
     .ddr3_avl_size        (ddr3_avl_size),
 
-    .bus_flat_i           (cache_ddr3_req),
-    .bus_flat_o           (ddr3_cache_rsp),
+    .bus_flat_i           (shared_ddr3_req),
+    .bus_flat_o           (shared_ddr3_rsp),
 
     .ras_error            (ddr3_ras_error)
   );
@@ -813,6 +832,14 @@ assign rvfi_csr_minstret_wdata = '0;
   );
   
   waveshare_tft_touch_shield shield (
+    .core_clk(clk),
+    .core_rst(rst),
+    .framebuffer_req(framebuffer_req),
+    .framebuffer_rsp(framebuffer_rsp),
+    .framebuffer_clean_start(framebuffer_clean_start),
+    .framebuffer_clean_done(framebuffer_clean_done),
+    .framebuffer_clean_first(framebuffer_clean_first),
+    .framebuffer_clean_last(framebuffer_clean_last),
     .clk (periph_clk),
     .rst (periph_rst),
   
@@ -843,8 +870,8 @@ assign rvfi_csr_minstret_wdata = '0;
   
     .touchpad_data_flat_i              ('0),
     .touchpad_data_flat_o              (),
-    .display_data_flat_i               ('0),
-    .display_data_flat_o               (),
+    .display_data_flat_i               (mmc_display_data),
+    .display_data_flat_o               (display_mmc_data),
     .displaybuff_data_flat_i           ('0),
     .displaybuff_data_flat_o           (),
     .consolebuff_data_flat_i           ('0),

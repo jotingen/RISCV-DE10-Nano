@@ -987,6 +987,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/soc/ras/soc_sy
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/bit_sync.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/rst_sync.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/async_fifo.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/ddr3_line_arb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/display/framebuffer.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/wb_cdc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/ras_event_cdc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/tick_cdc.sv

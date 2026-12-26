@@ -26,6 +26,7 @@ module de10_peripherals_tb;
     .mmc_ddr3_flat_o(), .ddr3_mmc_flat_i('0),
     .mmc_ddr3cntl_flat_o(), .ddr3cntl_mmc_flat_i('0),
     .mmc_sdcard_flat_o(), .sdcard_mmc_flat_i('0),
+    .mmc_display_o(), .display_mmc_i('0),
     .mmc_debug_flat_o(), .debug_mmc_flat_i('0),
     .mmc_sys_flat_o(), .sys_mmc_flat_i('0)
   );

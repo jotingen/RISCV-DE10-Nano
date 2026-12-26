@@ -34,6 +34,9 @@ module mmc_wb #(
   output logic [$bits(wishbone_pkg::bus_req_t)-1:0] mmc_sdcard_flat_o,
   input  logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] sdcard_mmc_flat_i,
 
+  output wishbone_pkg::bus_req_t mmc_display_o,
+  input  wishbone_pkg::bus_rsp_t display_mmc_i,
+
   output logic [$bits(wishbone_pkg::bus_req_t)-1:0] mmc_debug_flat_o,
   input  logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] debug_mmc_flat_i,
 
@@ -170,6 +173,10 @@ always_comb
   mmc_keys_o.Stb   = '0;
   mmc_uart_o.Stb   = '0;
   mmc_sdcard_o.Stb = '0;
+  mmc_display_o = riscv_mmc_i;
+  mmc_display_o.Adr = {16'b0, riscv_mmc_i.Adr[15:0]};
+  mmc_display_o.Stb = !EXEC_ONLY && riscv_mmc_i.Adr[31:16] == 16'hc200 &&
+                       riscv_mmc_i.Stb;
   mmc_debug_o.Stb = '0;
   mmc_sys_o.Stb    = '0;
 
@@ -373,6 +380,9 @@ always_comb
     mmc_riscv_o.Stall = sdcard_mmc_i.Stall;
     end
 
+  if(mmc_display_o.Cyc && mmc_display_o.Stb)
+    mmc_riscv_o.Stall = display_mmc_i.Stall;
+
   if(debug_stb_cnt > 0)
     begin
     mmc_riscv_o.Stall = debug_mmc_i.Stall;
@@ -477,6 +487,17 @@ always_comb
     mmc_riscv_o.Tgc   = sys_mmc_i.Tgc;
     end
 
+  if(display_mmc_i.Ack || display_mmc_i.Err || display_mmc_i.Rty)
+    begin
+    mmc_riscv_o.Ack  = display_mmc_i.Ack;
+    mmc_riscv_o.Err  = display_mmc_i.Err;
+    mmc_riscv_o.Rty  = display_mmc_i.Rty;
+    mmc_riscv_o.Data = display_mmc_i.Data;
+    mmc_riscv_o.Tga  = display_mmc_i.Tga;
+    mmc_riscv_o.Tgd  = display_mmc_i.Tgd;
+    mmc_riscv_o.Tgc  = display_mmc_i.Tgc;
+    end
+
   // Exactly one termination: Ack together with Err is a Wishbone protocol error.
   if(null_ack)
     begin
@@ -505,6 +526,7 @@ always_ff @(posedge clk)
      ~mmc_keys_o.Stb &
      ~mmc_uart_o.Stb &
      ~mmc_sdcard_o.Stb &
+     ~mmc_display_o.Stb &
      ~mmc_debug_o.Stb &
      ~mmc_sys_o.Stb)
     begin

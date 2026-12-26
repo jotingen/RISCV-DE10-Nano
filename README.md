@@ -211,10 +211,43 @@ The core is machine-mode only with no MMU, so the target is a NOMMU M-mode kerne
 
 |Display ||
 |--|--|
-|'hC200_0000 | NoOp|
-|'hC200_0004 | Cmd|
-|'hC200_0008 | Data|
+|'hC200_0000 | Status: bit 0 busy (includes cache clean and SPI drain), bit 1 DMA error (write 1 to clear)|
+|'hC200_0004 | Raw ILI9486 command word [15:0]|
+|'hC200_0008 | Raw ILI9486 data word [15:0]|
 |'hC200_000C | SPI SCK half-period in `periph_clk` cycles [7:0], 0 treated as 1 (reset 2: 12.5 MHz; 1: 25 MHz)|
+|'hC200_0010 | Framebuffer base: 16-byte-aligned physical address in CPU DDR3 window|
+|'hC200_0014 | Row stride in bytes [15:0], a multiple of 4|
+|'hC200_0018 | Pixel format: bit 0 = 0 for RGB565, 1 for XRGB8888 (converted on output)|
+|'hC200_001C | Damage origin: X [15:0], Y [31:16]|
+|'hC200_0020 | Damage size: width [15:0], height [31:16]|
+|'hC200_0024 | Present (write): clean and send the configured rectangle|
+
+Use 32-bit MMIO and configure the ILI9486 for 480x320 landscape and RGB565
+output before presenting (`framebuffer_init()` in `sw/lib/display.c`). The
+source is a row-major 480x320 buffer in either format, with address and stride
+describing the whole buffer. Submit `(0, 0, 480, 320)` for a full frame, or
+submit only changed rectangles. Panel GRAM retains the rest of the image.
+Writes during a present and presents with invalid bounds return a bus error.
+Raw command/data writes serialize with earlier raw writes.
+
+Present first writes back dirty L1D and L2 lines from the first through the
+last byte of the rectangle (including row gaps), without invalidating those
+lines, touching L1I, or writing back other addresses. DMA then reads DDR3
+directly, sharing the existing port with L2 one 16-byte transaction at a time.
+CPU cache hits don't compete with those reads. Software must keep submitted
+pixels stable until busy clears; render into a different buffer to overlap
+drawing with SPI output. Cacheable rendering itself can still displace
+working data through normal cache replacement. The shield doesn't expose TE:
+busy clearing means the SPI transfer finished, not panel vblank.
+
+For DoomGeneric, copy its XRGB8888 output into a centered 320x200 viewport and
+submit that rectangle rather than expanding every frame to fill the panel.
+For Linux, the intended interface is a DRM damage-aware driver with a
+physically contiguous DDR3 buffer, RGB565/XRGB8888 support and optional fbdev
+emulation; the kernel driver is not part of this tree. The panel doesn't
+automatically reflect writes to DDR3, so `simple-framebuffer` alone isn't
+sufficient. A driver should order framebuffer writes before present and wait
+for busy to clear before reusing submitted pixels.
 |'hC200_0100 | Text Clear|
 |'hC200_0104 | Text Cursor [23:16]-X [15:8]-Y|
 |'hC200_0108 | Text Put                       [7:0]-Char|

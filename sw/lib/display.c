@@ -2,6 +2,7 @@
 
 #include "csr.h"
 #include "display.h"
+#include "../include/riscv.h"
 
 #include "font8x8_basic.h"
 
@@ -9,6 +10,17 @@
 #define DISPLAY_CMD     (*((volatile uint32_t *) (0xC2000004)))
 #define DISPLAY_DATA    (*((volatile uint32_t *) (0xC2000008)))
 #define DISPLAY_BUFF    (*((volatile uint32_t *) (0xC3000000)))  
+
+#define FB_STATUS       REG32(0xC2000000)
+#define FB_SCK_HALF     REG32(0xC200000C)
+#define FB_BASE         REG32(0xC2000010)
+#define FB_STRIDE       REG32(0xC2000014)
+#define FB_FORMAT       REG32(0xC2000018)
+#define FB_XY           REG32(0xC200001C)
+#define FB_WH           REG32(0xC2000020)
+#define FB_PRESENT      REG32(0xC2000024)
+#define FB_BUSY         1u
+#define FB_ERROR        2u
 
 #define UART            (*((volatile uint32_t *) (0xC3040000)))  
 #define UART_BAUD       (*((volatile uint32_t *) (0xC3040004)))  
@@ -185,6 +197,49 @@ void display_init(void) {
   DISPLAY_DATA = 0x22;
   DISPLAY_CMD  = 0X36;
   DISPLAY_DATA = 0x08;
+}
+
+void framebuffer_init(void) {
+  uint32_t start = CLINT_MTIME_LO;
+  while ((uint32_t)(CLINT_MTIME_LO - start) < 6000000u) {}
+  display_init();
+  DISPLAY_CMD = 0x36;
+  DISPLAY_DATA = 0x28; // Landscape, BGR panel order.
+  DISPLAY_CMD = DISPLAY_CMD_SLEEPOUT;
+  framebuffer_wait();
+  start = CLINT_MTIME_LO;
+  while ((uint32_t)(CLINT_MTIME_LO - start) < 6000000u) {}
+  DISPLAY_CMD = DISPLAY_CMD_DISPON;
+  framebuffer_wait();
+}
+
+int framebuffer_submit(const void *buffer, uint16_t stride, framebuffer_format_t format,
+                       uint16_t x, uint16_t y, uint16_t width, uint16_t height) {
+  uintptr_t base = (uintptr_t)buffer;
+  unsigned row_bytes = format == FRAMEBUFFER_RGB565 ? 960u : 1920u;
+  if ((format != FRAMEBUFFER_RGB565 && format != FRAMEBUFFER_XRGB8888) ||
+      (FB_STATUS & FB_BUSY) || (base & 15) || base < 0x10000000u || base >= 0x14000000u ||
+      stride < row_bytes || (stride & 3) ||
+      319u * stride + row_bytes > 0x14000000u - base ||
+      x >= 480 || y >= 320 || !width || width > 480 - x || !height || height > 320 - y)
+    return -1;
+
+  FB_BASE = base;
+  FB_STRIDE = stride;
+  FB_FORMAT = format;
+  FB_XY = (uint32_t)y << 16 | x;
+  FB_WH = (uint32_t)height << 16 | width;
+  __asm__ volatile ("fence iorw, iorw" ::: "memory");
+  FB_PRESENT = 1;
+  return 0;
+}
+
+int framebuffer_wait(void) {
+  uint32_t status;
+  do {
+    status = FB_STATUS;
+  } while (status & FB_BUSY);
+  return status & FB_ERROR ? -1 : 0;
 }
 
        uint32_t display_height(void) {

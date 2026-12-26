@@ -5,6 +5,8 @@ hw/rtl/soc/ras/soc_sys.sv
 hw/rtl/prim/bit_sync.sv
 hw/rtl/prim/rst_sync.sv
 hw/rtl/prim/async_fifo.sv
+hw/rtl/mem/ddr3_line_arb.sv
+hw/rtl/periph/display/framebuffer.sv
 hw/rtl/prim/wb_cdc.sv
 hw/rtl/prim/ras_event_cdc.sv
 hw/rtl/prim/tick_cdc.sv
