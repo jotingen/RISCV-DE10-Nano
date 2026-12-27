@@ -1,14 +1,18 @@
 #include "Vtop.h"
+#include "ili9486_panel.h"
 #include "spi_sd_card.h"
+#include "tft_window.h"
 #include "verilated.h"
 #include "verilated_save.h"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -156,15 +160,17 @@ int main(int argc, char** argv) {
     try {
         uint64_t limit = 0;
         std::string ddr_image, sd_image, save_state, restore_state;
-        bool custom_boot = false;
+        bool custom_boot = false, display = false;
         for (int i = 1; i < argc; ++i) {
             const std::string arg(argv[i]);
             if (arg == "--help") {
-                std::puts("Usage: soc_sim [--sd-image <card.img> | --ddr <image.bin>] [+boot=<on-chip.bin>] [--cycles <N>]");
+                std::puts("Usage: soc_sim [--sd-image <card.img> | --ddr <image.bin>] [+boot=<on-chip.bin>] [--cycles <N>] [--display]");
                 std::puts("Launcher options: [--save-boot-state <file> | --restore-boot-state <file>]");
                 return 0;
             }
-            if ((arg == "--ddr" || arg == "--sd-image") && i + 1 < argc && argv[i + 1][0] != '\0')
+            if (arg == "--display")
+                display = true;
+            else if ((arg == "--ddr" || arg == "--sd-image") && i + 1 < argc && argv[i + 1][0] != '\0')
                 (arg == "--ddr" ? ddr_image : sd_image) = argv[++i];
             else if ((arg == "--save-boot-state" || arg == "--restore-boot-state") &&
                      i + 1 < argc && argv[i + 1][0] != '\0')
@@ -204,6 +210,11 @@ int main(int argc, char** argv) {
         bool read_pending = false;
         UartConsole uart;
         Clocks clocks;
+        auto panel = std::make_unique<Ili9486Panel>();
+        std::unique_ptr<TftWindow> window;
+        if (display) window = std::make_unique<TftWindow>();
+        uint32_t shown_revision = panel->image_revision();
+        auto last_shown = std::chrono::steady_clock::now();
 
         auto checkpoint_io = [&](auto bytes) {
             auto field = [&](auto& value) {
@@ -214,12 +225,24 @@ int main(int argc, char** argv) {
             field(response);
             field(read_pending);
             field(uart);
+            field(*panel);
             sd.checkpoint(field);
             bytes(ddr.data(), ddr.size() * sizeof(Line));
         };
         auto finish_periph_edge = [&] {
             top.ARDUINO_IO_12 = sd.step(top.ARDUINO_IO_05, top.ARDUINO_IO_13, top.ARDUINO_IO_11);
+            panel->step(top.ARDUINO_IO_08, top.ARDUINO_IO_10, top.ARDUINO_IO_07,
+                        top.ARDUINO_IO_13, top.ARDUINO_IO_11);
             uart.after_rising(top, clocks.periph);
+        };
+        auto refresh_window = [&](bool force) {
+            const auto now = std::chrono::steady_clock::now();
+            if (panel->image_revision() == shown_revision ||
+                (!force && now - last_shown < std::chrono::milliseconds(33)))
+                return;
+            window->show(*panel);
+            shown_revision = panel->image_revision();
+            last_shown = now;
         };
         auto starting_partition_read = [&] {
             return sd.starting_partition_read(top.ARDUINO_IO_05, top.ARDUINO_IO_13);
@@ -288,9 +311,18 @@ int main(int argc, char** argv) {
                     save_state.clear();
                 }
                 finish_periph_edge();
+                if (window && !(clocks.periph & 0x1fff)) {
+                    if (!window->is_open()) break;
+                    refresh_window(false);
+                }
             }
         }
         top.final();
+        if (window && window->is_open()) {
+            refresh_window(true);
+            std::fputs("\nSimulation stopped; close the display window to exit.\n", stderr);
+            window->wait_closed();
+        }
         return 0;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "soc_sim: %s\n", error.what());

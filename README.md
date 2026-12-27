@@ -86,6 +86,26 @@ simulator, SPL, or the card's pre-FAT contents bypasses the old checkpoint.
 Use `--cold-boot` to run the full boot chain without the cache. On a resumed
 run, `--cycles` counts from the checkpoint.
 
+On Windows, the launcher opens a window that shows what the shield's
+Waveshare 3.5" TFT would show. Pass `--nodisplay` to run headless. When
+invoking `soc_sim.exe` directly, the window is off unless you pass `--display`.
+The runner models the ILI9486 and decodes the shield's display SPI words
+with or without the window, so this choice does not change the boot checkpoint.
+The window refreshes at most about 30 times a second and shows white until
+`SLPOUT` and `DISPON`. When the run ends, the window stays open until you close
+it; closing it earlier stops the simulation.
+`build\sw\tests\ddr3\11_display_demo.bin` draws color bars and a bouncing box
+through the framebuffer DMA:
+
+```powershell
+python util\run_soc_sim.py build\sw\tests\ddr3\11_display_demo.bin
+```
+
+RTL simulation runs at about 0.2% of real time (roughly 150k core cycles per
+second on a desktop PC), so the ILI9486's 120 ms power-on waits take about a
+minute each and a full-frame SPI transfer about a minute and a half. Present
+small damage rectangles where possible.
+
 For a quicker echo smoke test without U-Boot, use the small `bootloader_sd`
 test loader in place of the default ROM:
 
@@ -104,7 +124,8 @@ FPGA-to-SDRAM port before the RISC-V core can use it.
 
 The echo firmware prints `> ` and sends typed input back through the SoC's
 UART. Use Ctrl+C to stop. Input can also come from a pipe; stdout carries UART
-bytes. Use `--cycles N` for a bounded run in automation. The **Run: SoC
+bytes. Use `--cycles N` for a bounded run in automation; add `--nodisplay`
+when using the launcher so it exits at the limit on Windows. The **Run: SoC
 simulator (UART echo)** VS Code task builds and launches this example.
 After building, `python dv\verilator\check_uart_echo.py` checks SD boot and
 round-trip UART I/O with piped input, including a multi-sector payload.
@@ -114,8 +135,7 @@ to override the default SPL in the Verilator runner, or use the existing boot
 RAM initialization override in SVUnit. For debugging without SD boot use
 `+boot=build\sw\bootloader\bootloader_preloaded.bin --ddr <program.bin>`.
 The runner models SPI SD reads and the DDR3 Avalon port, not DRAM timing.
-It bridges UART at the pin level (8 data bits, even parity, one stop bit)
-and does not render the TFT.
+It bridges UART at the pin level (8 data bits, even parity, one stop bit).
 
 ### SD boot image format
 

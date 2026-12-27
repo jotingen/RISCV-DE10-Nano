@@ -43,6 +43,7 @@ def main():
     parser.add_argument("program", type=Path, help=f"raw binary linked to start at {DDR_BASE:#x}")
     parser.add_argument("--cycles", type=int, help="stop after this many core cycles from launch or restore")
     parser.add_argument("--cold-boot", action="store_true", help="boot from reset without using the checkpoint cache")
+    parser.add_argument("--nodisplay", action="store_true", help="run without the Waveshare TFT window (shown by default on Windows)")
     args = parser.parse_args()
     if args.cycles is not None and args.cycles < 1:
         parser.error("--cycles must be positive")
@@ -77,6 +78,8 @@ def main():
             sim_args = [simulator, "--sd-image", card]
             if args.cycles is not None:
                 sim_args.extend(["--cycles", str(args.cycles)])
+            if os.name == "nt" and not args.nodisplay:
+                sim_args.append("--display")
             if args.cold_boot:
                 return subprocess.run(sim_args, cwd=ROOT).returncode
             cache = boot_cache_path(simulator, card)

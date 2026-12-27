@@ -46,7 +46,7 @@ def main():
             "--Mdir", str(out), "--top-module", "top",
             "-o", "soc_sim" + exe, "+define+SIM+SOC_RUNNER",
             "-CFLAGS", "-DVL_TIME_CONTEXT",
-            *(["-LDFLAGS", "-lpsapi"] if exe else []),
+            *(["-LDFLAGS", "-lpsapi -lgdi32"] if exe else []),
             "-Ibuild/220model", "-Ibuild/altera_mf",
             "-f", "hw/boards/de10nano/de10nano.f", "hw/lint/verilator.vlt",
             "dv/verilator/sim_boot_ram.sv", (ROOT / "dv" / "verilator" / "soc_runner.cpp").as_posix(),
