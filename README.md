@@ -31,6 +31,7 @@ sw/                 software
   common/           crt0, linker scripts, make fragments
   include/ lib/     headers and the runtime library
   bootloader/ apps/ benchmarks/
+  uboot/ linux/     U-Boot board files; OpenSBI/Linux device tree, config, /init
   tests/onchip/     firmware for the on-chip SoC tests
   tests/ddr3/       firmware for the DDR3 tests
 third_party/        submodules and vendored code (sv-riscv, riscv-formal, svunit, ...)
@@ -402,14 +403,17 @@ The UART interrupt goes through the PLIC, so firmware must enable it in the UART
 
 For normal Linux processes the RV32 standard is [Sv32](https://docs.riscv.org/reference/isa/priv/supervisor.html): Linux gives each process a page-table root in `satp`, so the same virtual addresses can map to different physical pages. Sv32 supports 4 KiB pages and 4 MiB megapages. Bare-metal binaries still use physical addresses.
 
-Neither MMU Linux nor M-mode NOMMU Linux has booted (see [core requirements](third_party/sv-riscv/README.md#linux-requirements)). The path to MMU Linux is:
+MMU Linux boots to a userspace echo terminal in the Verilator simulator; it has not yet been run on the board. The pieces are:
 
 1. The core translates S/U-mode instruction fetches and data accesses before the physical caches and bus. It uses separate 8-entry TLBs, a shared data-bus page-table walker, and precise page faults with supervisor trap delegation. `SFENCE.VMA` and writes to `satp` invalidate both TLBs. ASID is fixed at zero, and Svade leaves accessed/dirty bit updates to software.
-2. Boot Linux using an SBI implementation such as OpenSBI. Hand over with `satp=0`, a 4 MiB-aligned RV32 image, hart ID in `a0`, and a Linux device tree in `a1` ([kernel boot requirements](https://docs.kernel.org/arch/riscv/boot.html)). First verify timer interrupts and two userspace processes with distinct mappings.
-3. Boot a small initramfs before relying on the SD block driver or a filesystem. For Doom, add display and input support and move game data to SD after userspace works.
+2. OpenSBI 1.7 (`generic` platform, `fw_jump`) runs in M-mode at `0x1000_0000` with the device tree embedded, uses the CLINT for the timer and IPIs and the 16550 for its console, emulates misaligned accesses, and enters the kernel in S-mode at `0x1040_0000` ([kernel boot requirements](https://docs.kernel.org/arch/riscv/boot.html)).
+3. Linux 6.12 (tinyconfig plus `sw/linux/de10nano.config`, about 1.8 MB) uses SBI earlycon, then the 8250 driver on `ttyS0` with its receive interrupt through PLIC context 1. A built-in initramfs holds `sw/linux/init.c`, a raw-syscall echo loop built with the bare-metal toolchain, so no Linux libc is needed yet.
 
-The interrupt blocks currently expose `riscv,clint0` and `sifive,plic-1.0.0` with M- and S-mode contexts (`interrupts-extended = <&cpu_intc 11 &cpu_intc 9>`, `riscv,ndev = <7>`); the timebase is 50 MHz. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Other platform gaps:
+`sw/linux/de10nano.dts` describes the platform: `riscv,clint0`, `sifive,plic-1.0.0` with M- and S-mode contexts (`interrupts-extended = <&cpu_intc 11 &cpu_intc 9>`, `riscv,ndev = <7>`), the `ns16550a` UART and 64 MiB of DDR3; the timebase is 50 MHz.
 
+To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work directory (outside OneDrive on Windows, for example `C:\tmp\rvlinux`) and run `util/build_linux.sh <work-dir>` from the repository root in a Linux or MSYS2 shell with `riscv-none-elf-gcc`, `ld.lld`, `make`, `gcc`, `bison`, `flex`, `bc`, `perl` and `cpio`. The bare-metal GNU linker cannot link the vDSO or the position-independent OpenSBI, so both use `ld.lld`; under MSYS2 the script also wraps the native Windows tools so Kbuild can parse their output. A full build takes about 15 minutes there. Outputs go to `build/linux/out`, including `linux-ddr.bin` (OpenSBI at offset 0, the kernel at 4 MiB). `python dv/verilator/check_linux.py` boots that image with `soc_sim` and checks the echo: the prompt appears after about 28 minutes of wall-clock time (2.8 s of guest time), and a typed line is echoed within seconds. On the board at 68 MHz the same boot should reach the prompt in a few seconds once the images are loaded from SD.
+
+Next steps are an SD boot path (U-Boot SPL loading `fw_jump.bin` and the kernel), BusyBox with a Linux C library, two userspace processes with distinct mappings, and then the SD block driver, display and input for Doom. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Other platform gaps:
 - SD data CRC16 is captured but not checked.
 - There is no ECC on DDR3 or on the FPGA memories.
 

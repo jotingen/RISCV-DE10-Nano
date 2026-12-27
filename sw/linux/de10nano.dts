@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-2.0+
+// Linux/OpenSBI device tree for the DE10-Nano RISC-V SoC.
+// OpenSBI embeds this tree (FW_FDT_PATH) and passes it to the kernel.
+/dts-v1/;
+
+/ {
+	model = "DE10-Nano FPGA RISC-V SoC";
+	compatible = "jotingen,riscv-de10-nano";
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	chosen {
+		bootargs = "earlycon=sbi console=ttyS0,115200 loglevel=8";
+		stdout-path = "serial0:115200n8";
+	};
+
+	aliases {
+		serial0 = &uart;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		timebase-frequency = <50000000>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "riscv";
+			reg = <0>;
+			status = "okay";
+			riscv,isa = "rv32imac_zicsr_zifencei";
+			riscv,isa-base = "rv32i";
+			riscv,isa-extensions = "i", "m", "a", "c", "zicsr", "zifencei", "zicntr";
+			mmu-type = "riscv,sv32";
+
+			cpu_intc: interrupt-controller {
+				#interrupt-cells = <1>;
+				compatible = "riscv,cpu-intc";
+				interrupt-controller;
+			};
+		};
+	};
+
+	memory@10000000 {
+		device_type = "memory";
+		reg = <0x10000000 0x04000000>;
+	};
+
+	soc {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		compatible = "simple-bus";
+		ranges;
+
+		clint: timer@2000000 {
+			compatible = "sifive,clint0", "riscv,clint0";
+			reg = <0x02000000 0x10000>;
+			interrupts-extended = <&cpu_intc 3>, <&cpu_intc 7>;
+		};
+
+		plic: interrupt-controller@c000000 {
+			compatible = "sifive,plic-1.0.0";
+			reg = <0x0c000000 0x4000000>;
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+			interrupt-controller;
+			interrupts-extended = <&cpu_intc 11>, <&cpu_intc 9>;
+			riscv,ndev = <7>;
+		};
+
+		uart: serial@c3040000 {
+			compatible = "ns16550a";
+			reg = <0xc3040000 0x20>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			/* One bit per divisor cycle of 50 MHz: a 16x reference of 800 MHz. */
+			clock-frequency = <800000000>;
+			current-speed = <115200>;
+			interrupt-parent = <&plic>;
+			interrupts = <1>;
+		};
+	};
+};

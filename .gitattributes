@@ -1,2 +1,3 @@
 util/build_uboot.sh text eol=lf
 sw/uboot/*.cmd text eol=lf
+util/build_linux.sh text eol=lf
