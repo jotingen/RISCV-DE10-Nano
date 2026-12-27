@@ -118,6 +118,34 @@
 			"problemMatcher": []
 		},
 
+		// ---- CoreMark (headless Verilator) ----------------------------------
+		// Build the SoC simulator and firmware once before running these tasks.
+		// Expected wall clock after setup: ~35 seconds for smoke, ~80-85 minutes per full run.
+		{
+			"label": "CoreMark: Smoke (1 iteration)",
+			"detail": "Build and run against the preloaded DDR3 image; log to build/sw/benchmarks/coremark/performance-1.log",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\build_coremark.py", "--iterations", "1", "--run-cycles", "7000000"],
+			"problemMatcher": ["$gcc"]
+		},
+		{
+			"label": "CoreMark: Performance (450 iterations)",
+			"detail": "Run the full performance seed set; log to build/sw/benchmarks/coremark/performance-450.log",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\build_coremark.py", "--iterations", "450", "--run-cycles", "800000000"],
+			"problemMatcher": ["$gcc"]
+		},
+		{
+			"label": "CoreMark: Validation (450 iterations)",
+			"detail": "Run the full validation seed set; log to build/sw/benchmarks/coremark/validation-450.log",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\build_coremark.py", "--mode", "validation", "--iterations", "450", "--run-cycles", "800000000"],
+			"problemMatcher": ["$gcc"]
+		},
+
 		// ---- Regression (Questa) -------------------------------------------
 		{
 			"label": "Regression: All",

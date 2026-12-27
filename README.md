@@ -137,6 +137,59 @@ RAM initialization override in SVUnit. For debugging without SD boot use
 The runner models SPI SD reads and the DDR3 Avalon port, not DRAM timing.
 It bridges UART at the pin level (8 data bits, even parity, one stop bit).
 
+### CoreMark in the simulator
+
+The benchmark uses the pinned, unmodified [EEMBC CoreMark](https://github.com/eembc/coremark)
+workload with the DE10-Nano UART and timer port. First run **Build: SoC simulator
+(Verilator)** and **Build: Firmware** in VS Code. Then use **Tasks: Run Task**:
+
+| Task | Expected wall-clock time |
+| --- | --- |
+| **CoreMark: Smoke (1 iteration)** | About 35 seconds |
+| **CoreMark: Performance (450 iterations)** | About 80-85 minutes |
+| **CoreMark: Validation (450 iterations)** | About 80-85 minutes |
+
+Each task builds its binary, preloads it into DDR3 without U-Boot or a display
+window, and stops at `CoreMark finished`. Results appear in the terminal and
+in `<mode>-<iterations>.log` under `build\sw\benchmarks\coremark\`, along with
+the simulator's SHA-256 and elapsed wall time. Copy logs you want to keep before
+rerunning the same task or rebuilding firmware. The first CoreMark build needs
+Git and network access; set `RISCV_GCC` or pass `--gcc` if GCC isn't found.
+
+The same tasks can be run from PowerShell:
+
+```powershell
+python util\build_coremark.py --run-cycles 7000000
+python util\build_coremark.py --iterations 450 --run-cycles 800000000
+python util\build_coremark.py --mode validation --iterations 450 --run-cycles 800000000
+```
+
+Omit `--run-cycles` to build without running. The binary can also be passed to
+`util\run_soc_sim.py` with `--nodisplay` to load it via U-Boot. Both seed sets
+use the standard 2,000-byte workload and measure **guest** time using the 50 MHz
+`time` CSR. The 10-second minimum warning (and consequently `Errors detected`)
+is expected for the smoke test, but CRC errors are not.
+
+The 450-iteration wall-clock estimates are based on about 10.6 guest seconds
+at roughly 150,000 simulated core cycles per wall-clock second. For a
+reportable score, verify that both full runs meet the 10-second guest minimum
+and validate their CRCs. Keep each run below 85 guest seconds so the 32-bit
+tick interval does not overflow.
+
+#### CoreMark results by design
+
+| Design hash | Design features | CoreMark results |
+| --- | --- | --- |
+| `41831fca8d69` | 68 MHz RV32IMAC with Sv32; 8 KiB each L1I/L1D, 256 KiB unified L2, DDR3 | Performance: 42.237 guest iter/s (1 iteration), 42.321 (3 iterations). Validation: 42.252 guest iter/s (1 iteration). Both seed sets matched reference CRCs; no reportable score. |
+
+The baseline used the RTL in SoC commit `41831fca8d69` (core `378a74690b76`).
+The simulator was built before the RTL was committed; its executable SHA-256 is
+`f689bc37487431f9c6dd921b6fb91e421ac24eb9588b13c708f97f608076e4b6`.
+The workload ran bare-metal in M-mode (Sv32 inactive) from DDR3, using xPack
+GCC 15.2.0 with `-O2 -march=rv32imc_zicsr -mabi=ilp32` and one context.
+For future rows, record the SoC Git revision and note any benchmark
+configuration changes.
+
 ### SD boot image format
 
 RISC-V does not specify an SD boot layout. This board follows the
@@ -192,8 +245,8 @@ pass it and the payload files to `python util\make_uboot_sd.py <card.img>
 8 MiB, the reusable U-Boot image at the raw boot sector, and `u-boot.img` on the
 FAT partition; `--no-raw` leaves out the raw copy. The echo example is a non-returning
 bare-metal application; it loads at `0x10000000` and takes ownership of DDR3.
-A bare-metal Doom port could use the same approach. Linux still needs a
-machine-mode NOMMU kernel, a Linux device tree and drivers for this SoC.
+A bare-metal Doom port could use the same approach. An OS-hosted port can
+instead use a Linux executable and let the kernel map its memory.
 The port does not initialize the HPS DDR controller or bridge, or provide
 TFT, network, or SD write support.
 
@@ -323,7 +376,15 @@ The UART interrupt now goes through the PLIC, so firmware must enable source 1 (
 
 ### Linux
 
-The core is machine-mode only with no MMU, so the target is a NOMMU M-mode kernel (see [Linux requirements](third_party/sv-riscv/README.md#linux-requirements)). The interrupt blocks match the upstream device tree bindings: `riscv,clint0` and `sifive,plic-1.0.0` (`riscv,ndev = <7>`) with `timebase-frequency = <50000000>`. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Remaining gaps:
+For normal Linux processes the RV32 standard is [Sv32](https://docs.riscv.org/reference/isa/priv/supervisor.html): Linux gives each process a page-table root in `satp`, so the same virtual addresses can map to different physical pages. Sv32 supports 4 KiB pages and 4 MiB megapages. Bare-metal binaries still use physical addresses.
+
+Neither MMU Linux nor M-mode NOMMU Linux has booted (see [core requirements](third_party/sv-riscv/README.md#linux-requirements)). The path to MMU Linux is:
+
+1. The core translates S/U-mode instruction fetches and data accesses before the physical caches and bus. It uses separate 8-entry TLBs, a shared data-bus page-table walker, and precise page faults with supervisor trap delegation. `SFENCE.VMA` and writes to `satp` invalidate both TLBs. ASID is fixed at zero, and Svade leaves accessed/dirty bit updates to software.
+2. Add an S-mode interrupt path and boot Linux using an SBI implementation such as OpenSBI. Hand over with `satp=0`, a 4 MiB-aligned RV32 image, hart ID in `a0`, and a Linux device tree in `a1` ([kernel boot requirements](https://docs.kernel.org/arch/riscv/boot.html)). First verify timer interrupts and two userspace processes with distinct mappings.
+3. Boot a small initramfs before relying on the SD block driver or a filesystem. For Doom, add display and input support and move game data to SD after userspace works.
+
+The interrupt blocks currently expose `riscv,clint0` and an M-mode-only `sifive,plic-1.0.0` context (`riscv,ndev = <7>`); the timebase is 50 MHz. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Other platform gaps:
 
 - The UART is custom and has no Linux driver; a 16550-compatible register layout would allow the standard `ns16550a` driver and earlycon.
 - SD data CRC16 is captured but not checked.
