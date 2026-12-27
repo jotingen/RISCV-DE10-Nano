@@ -186,6 +186,19 @@ tick interval does not overflow.
 CoreMark/MHz divides the performance run's guest iterations per second by the
 core clock frequency in MHz.
 
+Timing and resources for the same designs come from a full Quartus Prime Lite
+25.1 compile (`quartus_sh --flow compile`) of a clean checkout at that hash.
+Fmax is the core clock's worst-corner (slow 1100 mV, 100 C) value; slacks are
+the worst over all corners and constrained clocks.
+
+| Design hash | Core clock | Core Fmax | Worst setup slack | Worst hold slack | ALMs | Registers | M10K blocks | DSP blocks |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `41831fca8d69` | 68 MHz | 74.93 MHz | 1.359 ns (core clock) | 0.070 ns (JTAG) | 12,077 / 41,910 (29%) | 19,051 | 383 / 553 (69%) | 6 / 112 (5%) |
+
+The timing report's extra HPS SDRAM `HPS_DDR3_DQ` path listings show negative
+slack in every build; they come from the hard memory interface's own report
+scripts and are not part of the constrained-clock summary above.
+
 The baseline used the RTL in SoC commit `41831fca8d69` (core `378a74690b76`).
 The simulator was built before the RTL was committed; its executable SHA-256 is
 `f689bc37487431f9c6dd921b6fb91e421ac24eb9588b13c708f97f608076e4b6`.
@@ -331,7 +344,7 @@ The caches (`hw/rtl/mem/cache/`) use M10K block RAM and 16-byte lines:
 | L1D | 8 KB | direct-mapped, write-back, write-allocate, byte writes |
 | L2 | 256 KB | unified, 4-way, pseudo-LRU, write-back |
 
-`cache_hier` connects the L1s to the L2, and the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 100 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8–16x range. The whole design uses 23% of the ALMs and 64% of the M10K blocks, and meets timing with the core at 68 MHz (worst-corner Fmax 70.1 MHz).
+`cache_hier` connects the L1s to the L2, and the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 100 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8–16x range. The whole design uses 29% of the ALMs and 69% of the M10K blocks, and meets timing with the core at 68 MHz (worst-corner Fmax 74.9 MHz; see [CoreMark results by design](#coremark-results-by-design) for per-design timing).
 
 Load latency in core cycles, from the cycle the CPU presents the request to the cycle its Ack is visible, read from the cache state machines (each level spends one cycle reading its RAMs and one comparing tags):
 
