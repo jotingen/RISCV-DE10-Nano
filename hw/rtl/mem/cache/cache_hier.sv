@@ -30,6 +30,7 @@ module cache_hier #(
 
   input  logic [$bits(wishbone_pkg::bus_req_t)-1:0] bus_inst_flat_i,
   output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] bus_inst_flat_o,
+  output logic [127:0] inst_line_o,
 
   input  logic [$bits(wishbone_pkg::bus_req_t)-1:0] bus_data_flat_i,
   output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] bus_data_flat_o,
@@ -108,6 +109,7 @@ l1_cache #(.LINES(L1I_LINES), .READ_ONLY(1'b1), .ADDR_W(ADDR_W)) l1i (
   .clean_last  ('0),
   .bus_flat_i  (bus_inst_flat_i),
   .bus_flat_o  (bus_inst_flat_o),
+  .read_line_o (inst_line_o),
   .dst_flat_o  (l1_l2_req[0]),
   .dst_flat_i  (l2_l1_rsp[0])
 );
@@ -122,6 +124,7 @@ l1_cache #(.LINES(L1D_LINES), .READ_ONLY(1'b0), .ADDR_W(ADDR_W)) l1d (
   .clean_last  (clean_last),
   .bus_flat_i  (bus_data_flat_i),
   .bus_flat_o  (bus_data_flat_o),
+  .read_line_o (),
   .dst_flat_o  (l1_l2_req[1]),
   .dst_flat_i  (l2_l1_rsp[1])
 );

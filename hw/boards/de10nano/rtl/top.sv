@@ -314,6 +314,7 @@ wishbone_pkg::bus_rsp_t mem_mmc_inst;
 
 wishbone_pkg::bus_req_t mmc_ddr3_inst;
 wishbone_pkg::bus_rsp_t ddr3_mmc_inst;
+logic [127:0] ddr3_inst_line;
 
 wishbone_pkg::bus_req_t mmc_ddr3cntl_inst;
 
@@ -548,6 +549,8 @@ de10_cpu riscv (
   .mtime(mtime),
   .ras_error(cpu_ras_error),
   .bus_inst_rsp(mmc_riscv_inst),
+  .bus_inst_line_valid(ddr3_mmc_inst.Ack),
+  .bus_inst_line_data(ddr3_inst_line),
   .bus_inst_req(riscv_mmc_inst),
   .bus_data_rsp(cpu_data_rsp),
   .bus_data_req(cpu_data_req),
@@ -756,6 +759,7 @@ assign rvfi_csr_minstret_wdata = '0;
     .clean_first     (framebuffer_clean_first),
     .clean_last      (framebuffer_clean_last),
     .bus_inst_flat_o (ddr3_mmc_inst),
+    .inst_line_o     (ddr3_inst_line),
     .bus_data_flat_i (mmc_ddr3_data),
     .bus_data_flat_o (ddr3_mmc_data),
     .mem_flat_o      (cache_ddr3_req),

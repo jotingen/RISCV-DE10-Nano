@@ -72,6 +72,18 @@ python util\build_soc_sim.py
 python util\run_soc_sim.py C:\path\to\program.bin
 ```
 
+To test the native 128-bit L1I path with a line-capable `sv-riscv` checkout,
+build a separate simulator. The pinned submodule and default simulator are
+not changed:
+
+```powershell
+python util\build_soc_sim.py --core-root ..\sv-riscv
+python util\run_soc_sim.py --fetch-lines C:\path\to\program.bin
+```
+
+The boot ROM still returns one word per fetch. DDR3 instruction fetches return
+the line already read by L1I; the data cache and DDR3 interfaces are unchanged.
+
 The binary must start at DDR3 address `0x10000000` and be no larger than 8 MiB
 so it does not overwrite `boot.scr`. The launcher needs U-Boot's `mkimage` and
 mtools (`mformat` and `mcopy`); it uses the copies under `build\uboot` from
@@ -295,6 +307,12 @@ Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-
 ### Quartus
 
 Build with Quartus Prime Lite 25.1 Standard: run `make fpga` (or `quartus_sh --flow compile DE10Nano -c DE10Nano` from `hw/boards/de10nano/quartus/`), or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The core clock is set by `CORE_CLK_FREQ` in `top.sv` (see [Clocks and reset](#clocks-and-reset)); the core's multiplier (2 cycles) and divider (17 cycles) are multicycle units, described in the [sv-riscv README](third_party/sv-riscv/README.md#multiplier-and-divider).
+
+To use a line-capable core on the FPGA, run
+`python util\prepare_line_fetch.py --core-root ..\sv-riscv` from the board root
+and open the generated `hw\boards\de10nano\quartus\DE10NanoLines.qpf`.
+It uses the same board pins and IP as the default project but takes the core
+source list from the supplied checkout.
 
 If the checkout is in OneDrive and Quartus reports `Cannot write to directory ... incremental_db`, OneDrive has marked the new folders read-only. Clear the attribute from PowerShell in `hw/boards/de10nano/quartus/` and rebuild: `Get-ChildItem db,incremental_db -Recurse -Directory -Force | ForEach-Object { attrib -R -P $_.FullName }; attrib -R -P db; attrib -R -P incremental_db`.
 

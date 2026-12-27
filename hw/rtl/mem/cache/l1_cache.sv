@@ -29,6 +29,8 @@ module l1_cache #(
 
   input  logic [$bits(wishbone_pkg::bus_req_t)-1:0] bus_flat_i,
   output logic [$bits(wishbone_pkg::bus_rsp_t)-1:0] bus_flat_o,
+  // READ_ONLY caches return the full line alongside a successful word Ack.
+  output logic [127:0] read_line_o,
 
   output logic [$bits(wishbone_pkg::dst_req_t)-1:0] dst_flat_o,
   input  logic [$bits(wishbone_pkg::dst_rsp_t)-1:0] dst_flat_i
@@ -255,6 +257,7 @@ always_ff @(posedge clk) begin
       end else if (hit) begin
         rsp_ack  <= 1'b1;
         rsp_data <= data_q[word*32 +: 32];
+        if (READ_ONLY) read_line_o <= data_q;
         req_valid  <= 1'b0;
         state      <= S_IDLE;
       end else begin
@@ -288,6 +291,7 @@ always_ff @(posedge clk) begin
         line_acc   <= 1'b0;
         rsp_ack  <= 1'b1;
         rsp_data <= fill_line[word*32 +: 32];
+        if (READ_ONLY) read_line_o <= fill_line;
         req_valid  <= 1'b0;
         state      <= S_IDLE;
       end

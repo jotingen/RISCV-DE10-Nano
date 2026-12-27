@@ -8,8 +8,20 @@ import subprocess
 import sys
 
 from prepare_verilator_models import LIBRARIES, find_libraries, prepare
+from prepare_line_fetch import BOARD, LINE_DEFINE, core_sources
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def line_fetch_sources(core, out):
+    sources = ["hw/rtl/soc/wishbone_pkg.sv", *core_sources(core), "hw/boards/de10nano/rtl/de10_cpu.sv"]
+    core_list, _, board_sources = (BOARD / "de10nano.f").read_text().partition("\n")
+    if core_list != "-f hw/boards/de10nano/sv-riscv.f":
+        raise ValueError("unexpected board source list")
+    source_list = out / "de10nano-line-fetch.f"
+    out.mkdir(parents=True, exist_ok=True)
+    source_list.write_text("\n".join(sources) + "\n" + board_sources)
+    return source_list
 
 
 def main():
@@ -18,6 +30,7 @@ def main():
     parser.add_argument("--sim-lib", help="Directory holding Intel simulation libraries")
     parser.add_argument("--cxx", default=os.getenv("CXX", "g++"), help="Host GCC/Clang C++ compiler")
     parser.add_argument("--jobs", "-j", type=int, default=min(os.cpu_count() or 1, 8))
+    parser.add_argument("--core-root", type=Path, help="build native-line fetch with this sv-riscv checkout")
     args = parser.parse_args()
     env = os.environ.copy()
     exe = ".exe" if os.name == "nt" else ""
@@ -34,8 +47,9 @@ def main():
         parser.error("--jobs must be positive")
 
     build = ROOT / "build"
-    out = build / "soc-sim"
+    out = build / ("soc-sim-lines" if args.core_root else "soc-sim")
     try:
+        board_sources = line_fetch_sources(args.core_root, out) if args.core_root else "hw/boards/de10nano/de10nano.f"
         if args.sim_lib or not all((build / lib / model).is_file() for lib, model in
                                    (("altera_mf", "dcfifo.v"), ("220model", "lpm_add_sub.v"))):
             source = find_libraries(args.sim_lib)
@@ -45,10 +59,11 @@ def main():
             verilator, "--cc", "--exe", "--savable", "--no-timing", "--no-std-package", "-Wno-fatal",
             "--Mdir", str(out), "--top-module", "top",
             "-o", "soc_sim" + exe, "+define+SIM+SOC_RUNNER",
+            *([f"+define+{LINE_DEFINE}"] if args.core_root else []),
             "-CFLAGS", "-DVL_TIME_CONTEXT",
             *(["-LDFLAGS", "-lpsapi -lgdi32"] if exe else []),
             "-Ibuild/220model", "-Ibuild/altera_mf",
-            "-f", "hw/boards/de10nano/de10nano.f", "hw/lint/verilator.vlt",
+            "-f", str(board_sources), "hw/lint/verilator.vlt",
             "dv/verilator/sim_boot_ram.sv", (ROOT / "dv" / "verilator" / "soc_runner.cpp").as_posix(),
         ], cwd=ROOT, env=env, check=True)
         # The Windows Verilator wheel records the MSVC path of its build host.

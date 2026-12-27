@@ -8,6 +8,8 @@ module de10_cpu (
   input logic [63:0] mtime,
   output riscv_pkg::ras_error_t ras_error,
   input wishbone_pkg::bus_rsp_t bus_inst_rsp,
+  input logic bus_inst_line_valid,
+  input logic [127:0] bus_inst_line_data,
   output wishbone_pkg::bus_req_t bus_inst_req,
   input wishbone_pkg::bus_rsp_t bus_data_rsp,
   output wishbone_pkg::bus_req_t bus_data_req,
@@ -15,23 +17,40 @@ module de10_cpu (
   output riscv_pkg::rvfi_t [riscv_pkg::REGISTER_PORTS-1:0] rvfi
 );
   wishbone_pkg::bus_rsp_t cpu_inst_rsp;
+`ifdef SV_RISCV_FETCH_LINES
+  logic [127:0] cpu_inst_line;
+`endif
 
   // The board's instruction bus presents the most-significant byte first.
+  function automatic logic [31:0] little_endian_word(input logic [31:0] word);
+    return {word[7:0], word[15:8], word[23:16], word[31:24]};
+  endfunction
+
   always_comb begin
     cpu_inst_rsp = bus_inst_rsp;
-    cpu_inst_rsp.Data = {bus_inst_rsp.Data[7:0], bus_inst_rsp.Data[15:8],
-                         bus_inst_rsp.Data[23:16], bus_inst_rsp.Data[31:24]};
+    cpu_inst_rsp.Data = little_endian_word(bus_inst_rsp.Data);
+`ifdef SV_RISCV_FETCH_LINES
+    for (int w = 0; w < 4; w++)
+      cpu_inst_line[w*32+:32] = little_endian_word(bus_inst_line_data[w*32+:32]);
+`endif
   end
 
   // Board peripherals (SD-card SPI, DDR3) can stall longer than the core's
   // default bus watchdog; mmc_wb answers unmapped addresses with Err, and every
   // slave terminates each access, so no bus watchdog is needed.
   riscv_top #(
+`ifdef SV_RISCV_FETCH_LINES
+    .FETCH_LINES(1),
+`endif
     .BUS_TIMEOUT(0)
   ) cpu (
     .clock(clk),
     .reset(rst),
     .bus_inst_rsp(cpu_inst_rsp),
+`ifdef SV_RISCV_FETCH_LINES
+    .bus_inst_line_valid(bus_inst_line_valid),
+    .bus_inst_line_data(cpu_inst_line),
+`endif
     .bus_inst_req(bus_inst_req),
     .bus_data_rsp(bus_data_rsp),
     .bus_data_req(bus_data_req),

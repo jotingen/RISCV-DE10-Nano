@@ -3,6 +3,8 @@
 /hw/boards/*/quartus/incremental_db/
 /hw/boards/*/quartus/output/
 /hw/boards/*/quartus/*.qws
+/hw/boards/de10nano/quartus/DE10NanoLines.qpf
+/hw/boards/de10nano/quartus/DE10NanoLines.qsf
 /hw/boards/*/quartus/*_assignment_defaults.qdf
 /hw/boards/*/quartus/c5_pin_model_dump.txt
 /hw/boards/*/quartus/hps_sdram_p0_summary.csv
