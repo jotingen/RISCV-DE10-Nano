@@ -40,6 +40,7 @@ module de10_cpu (
     .irq_software(irq_software),
     .irq_timer(irq_timer),
     .irq_external(irq_external),
+    .irq_supervisor_external(1'b0),
     .mtime(mtime),
     .ras_error(ras_error),
     .rvfi_valid(rvfi_valid),

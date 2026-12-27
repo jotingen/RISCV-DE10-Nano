@@ -13,6 +13,9 @@ third_party/sv-riscv/rtl/riscv_exu_muldiv.sv
 third_party/sv-riscv/rtl/riscv_exu_ctl.sv
 third_party/sv-riscv/rtl/riscv_exu_lsu.sv
 third_party/sv-riscv/rtl/riscv_wishbone_driver.sv
+third_party/sv-riscv/rtl/riscv_mmu_port.sv
+third_party/sv-riscv/rtl/riscv_ptw.sv
+third_party/sv-riscv/rtl/riscv_sv32_walk.sv
 third_party/sv-riscv/rtl/riscv_reri.sv
 third_party/sv-riscv/rtl/riscv_clint.sv
 hw/boards/de10nano/rtl/de10_cpu.sv

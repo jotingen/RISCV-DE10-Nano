@@ -978,6 +978,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_exu_ctl.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_exu_lsu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_wishbone_driver.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_mmu_port.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_ptw.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_sv32_walk.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_reri.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_clint.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/boards/de10nano/rtl/de10_cpu.sv
