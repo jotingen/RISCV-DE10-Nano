@@ -178,9 +178,12 @@ tick interval does not overflow.
 
 #### CoreMark results by design
 
-| Design hash | Design features | CoreMark results |
-| --- | --- | --- |
-| `41831fca8d69` | 68 MHz RV32IMAC with Sv32; 8 KiB each L1I/L1D, 256 KiB unified L2, DDR3 | Performance: 42.237 guest iter/s (1 iteration), 42.321 (3 iterations). Validation: 42.252 guest iter/s (1 iteration). Both seed sets matched reference CRCs; no reportable score. |
+| Design hash | Design features | CoreMark results | CoreMark/MHz |
+| --- | --- | --- | --- |
+| `41831fca8d69` | 68 MHz RV32IMAC with Sv32; 8 KiB each L1I/L1D, 256 KiB unified L2, DDR3 | Performance: 42.237 guest iter/s (1 iteration), 42.321 (3 iterations). Validation: 42.252 guest iter/s (1 iteration). Both seed sets matched reference CRCs; no reportable score. | 0.62 (preliminary) |
+
+CoreMark/MHz divides the performance run's guest iterations per second by the
+core clock frequency in MHz.
 
 The baseline used the RTL in SoC commit `41831fca8d69` (core `378a74690b76`).
 The simulator was built before the RTL was committed; its executable SHA-256 is
