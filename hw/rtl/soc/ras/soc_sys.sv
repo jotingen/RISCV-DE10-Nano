@@ -1,11 +1,11 @@
 // System block: interrupt controllers and RAS error banks on one Wishbone port.
 //
 //   0x0200_0000  CLINT (riscv_clint, SiFive layout; mtime advances on mtime_tick)
-//   0x0C00_0000  PLIC  (plic, SiFive layout, context 0 = hart 0 M-mode)
+//   0x0C00_0000  PLIC  (plic, SiFive layout, context 0 = hart 0 M-mode, 1 = S-mode)
 //   0xC600_0000  RERI error bank 0: hart (sv-riscv core events)
 //   0xC600_1000  RERI error bank 1: SoC (peripheral events, soc_ras_pkg codes)
 //
-// PLIC sources: 1 UART RX, 2-4 hart bank low/high/platform RAS signal, 5-7 SoC
+// PLIC sources: 1 UART, 2-4 hart bank low/high/platform RAS signal, 5-7 SoC
 // bank low/high/platform RAS signal. The address arrives undecoded; the port uses
 // the board's byte-reversed lanes, which are swapped back for the native slaves.
 module soc_sys (
@@ -22,7 +22,8 @@ module soc_sys (
   output logic [63:0] mtime,
   output logic irq_software,
   output logic irq_timer,
-  output logic irq_external
+  output logic irq_external,
+  output logic irq_supervisor_external
 );
   wishbone_pkg::bus_req_t native_req, clint_req, plic_req, hart_reri_req, soc_reri_req;
   wishbone_pkg::bus_rsp_t clint_rsp, plic_rsp, hart_reri_rsp, soc_reri_rsp, native_rsp;
@@ -66,14 +67,15 @@ module soc_sys (
   );
 
   plic #(
-    .NSRC(7)
+    .NSRC(7),
+    .NCTX(2)
   ) plic (
     .clock(clk),
     .reset(rst),
     .bus_req(plic_req),
     .bus_rsp(plic_rsp),
     .src({soc_platform, soc_high, soc_low, hart_platform, hart_high, hart_low, uart_irq}),
-    .irq(irq_external)
+    .irq({irq_supervisor_external, irq_external})
   );
 
   riscv_reri #(

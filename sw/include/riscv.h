@@ -29,12 +29,15 @@
 #define CLINT_MTIME_LO    REG32(0x0200BFF8)
 #define CLINT_MTIME_HI    REG32(0x0200BFFC)
 
-// SiFive-layout PLIC, context 0 = hart 0 M-mode.
+// SiFive-layout PLIC, context 0 = hart 0 M-mode, context 1 = hart 0 S-mode.
 #define PLIC_PRIORITY(id) REG32(0x0C000000 + 4 * (id))
 #define PLIC_PENDING      REG32(0x0C001000)
 #define PLIC_ENABLE       REG32(0x0C002000)
 #define PLIC_THRESHOLD    REG32(0x0C200000)
 #define PLIC_CLAIM        REG32(0x0C200004)
+#define PLIC_S_ENABLE     REG32(0x0C002080)
+#define PLIC_S_THRESHOLD  REG32(0x0C201000)
+#define PLIC_S_CLAIM      REG32(0x0C201004)
 #define PLIC_SRC_UART           1
 #define PLIC_SRC_HART_RAS_LOW   2
 #define PLIC_SRC_HART_RAS_HIGH  3

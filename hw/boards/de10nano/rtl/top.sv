@@ -522,7 +522,7 @@ wishbone_pkg::bus_rsp_t cpu_data_rsp;
 wishbone_pkg::bus_req_t mmc_sys_data;
 wishbone_pkg::bus_rsp_t sys_mmc_data;
 logic [63:0] mtime;
-logic irq_software, irq_timer, irq_external;
+logic irq_software, irq_timer, irq_external, irq_supervisor_external;
 logic [riscv_pkg::REGISTER_PORTS-1:0] cpu_rvfi_valid;
 riscv_pkg::rvfi_t [riscv_pkg::REGISTER_PORTS-1:0] cpu_rvfi;
 
@@ -544,6 +544,7 @@ de10_cpu riscv (
   .irq_software(irq_software),
   .irq_timer(irq_timer),
   .irq_external(irq_external),
+  .irq_supervisor_external(irq_supervisor_external),
   .mtime(mtime),
   .ras_error(cpu_ras_error),
   .bus_inst_rsp(mmc_riscv_inst),
@@ -627,7 +628,8 @@ assign rvfi_csr_minstret_wdata = '0;
     .mtime(mtime),
     .irq_software(irq_software),
     .irq_timer(irq_timer),
-    .irq_external(irq_external)
+    .irq_external(irq_external),
+    .irq_supervisor_external(irq_supervisor_external)
   );
 
   // The instruction bus only decodes executable regions; fetches elsewhere

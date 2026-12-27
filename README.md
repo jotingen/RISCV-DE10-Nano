@@ -393,10 +393,10 @@ Records use the core's layout: `info_0[39:32]` is the unit, `[47:40]` the site a
 `hw/rtl/soc/ras/soc_sys.sv` contains the platform interrupt and error blocks on the data bus:
 
 - **CLINT** (`0x0200_0000`, sv-riscv `riscv_clint`): `msip` at `+0x0`, `mtimecmp` at `+0x4000`, `mtime` at `+0xBFF8`. `mtime` counts at 50 MHz and also drives the core's `time` CSR.
-- **PLIC** (`0x0C00_0000`, `plic.sv`): SiFive layout (priority at `+4*id`, pending at `+0x1000`, enable at `+0x2000`, threshold at `+0x200000`, claim/complete at `+0x200004`), one M-mode context, 7 sources, priorities 0 to 7. Sources: 1 UART; 2, 3 and 4 the hart RERI bank's low, high and platform signals; 5, 6 and 7 the SoC RERI bank's low, high and platform signals.
+- **PLIC** (`0x0C00_0000`, `plic.sv`): SiFive layout (priority at `+4*id`, pending at `+0x1000`, enable at `+0x2000`, threshold at `+0x200000`, claim/complete at `+0x200004`), two contexts, 7 sources, priorities 0 to 7. Sources: 1 UART; 2, 3 and 4 the hart RERI bank's low, high and platform signals; 5, 6 and 7 the SoC RERI bank's low, high and platform signals. Context 0 drives the M-mode external interrupt (MEIP); context 1 (enable at `+0x2080`, threshold at `+0x201000`, claim/complete at `+0x201004`) drives the S-mode external interrupt (SEIP), which M-mode delegates with `mideleg`. A claim from either context takes the source.
 - **RERI banks** (`0xC600_0000` hart, `0xC600_1000` SoC; sv-riscv `riscv_reri`). Each bank asserts the signal chosen in its `control_0` (all off at reset) while its record is valid. Clear a record by writing `0x00030000` to `control_0 + 4` (`sinv`/`srdp`) and then complete the PLIC claim.
 
-The UART interrupt goes through the PLIC, so firmware must enable it in the UART's IER and enable PLIC source 1 (see `sw/tests/ddr3/06_uart_interrupt.c`). `sw/tests/ddr3/07_ras.c` exercises the whole path: it triggers an access fault, reads the hart record, takes the PLIC interrupt, clears the record, and checks the SoC bank and status registers. `sw/include/riscv.h` defines the register addresses.
+The UART interrupt goes through the PLIC, so firmware must enable it in the UART's IER and enable PLIC source 1 (see `sw/tests/ddr3/06_uart_interrupt.c`; `12_smode_uart_interrupt.c` handles it in S-mode through context 1). `sw/tests/ddr3/07_ras.c` exercises the whole path: it triggers an access fault, reads the hart record, takes the PLIC interrupt, clears the record, and checks the SoC bank and status registers. `sw/include/riscv.h` defines the register addresses.
 
 ### Linux
 
@@ -405,10 +405,10 @@ For normal Linux processes the RV32 standard is [Sv32](https://docs.riscv.org/re
 Neither MMU Linux nor M-mode NOMMU Linux has booted (see [core requirements](third_party/sv-riscv/README.md#linux-requirements)). The path to MMU Linux is:
 
 1. The core translates S/U-mode instruction fetches and data accesses before the physical caches and bus. It uses separate 8-entry TLBs, a shared data-bus page-table walker, and precise page faults with supervisor trap delegation. `SFENCE.VMA` and writes to `satp` invalidate both TLBs. ASID is fixed at zero, and Svade leaves accessed/dirty bit updates to software.
-2. Add an S-mode interrupt path and boot Linux using an SBI implementation such as OpenSBI. Hand over with `satp=0`, a 4 MiB-aligned RV32 image, hart ID in `a0`, and a Linux device tree in `a1` ([kernel boot requirements](https://docs.kernel.org/arch/riscv/boot.html)). First verify timer interrupts and two userspace processes with distinct mappings.
+2. Boot Linux using an SBI implementation such as OpenSBI. Hand over with `satp=0`, a 4 MiB-aligned RV32 image, hart ID in `a0`, and a Linux device tree in `a1` ([kernel boot requirements](https://docs.kernel.org/arch/riscv/boot.html)). First verify timer interrupts and two userspace processes with distinct mappings.
 3. Boot a small initramfs before relying on the SD block driver or a filesystem. For Doom, add display and input support and move game data to SD after userspace works.
 
-The interrupt blocks currently expose `riscv,clint0` and an M-mode-only `sifive,plic-1.0.0` context (`riscv,ndev = <7>`); the timebase is 50 MHz. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Other platform gaps:
+The interrupt blocks currently expose `riscv,clint0` and `sifive,plic-1.0.0` with M- and S-mode contexts (`interrupts-extended = <&cpu_intc 11 &cpu_intc 9>`, `riscv,ndev = <7>`); the timebase is 50 MHz. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Other platform gaps:
 
 - SD data CRC16 is captured but not checked.
 - There is no ECC on DDR3 or on the FPGA memories.
