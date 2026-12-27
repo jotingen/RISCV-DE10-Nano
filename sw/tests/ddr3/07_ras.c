@@ -6,6 +6,7 @@
 
 #include "../../lib/led.h"
 #include "../../lib/csr.h"
+#include "../../lib/uart.h"
 #include "../../include/riscv.h"
 
 #define UNMAPPED_ADDR    0x30000000
@@ -112,7 +113,7 @@ void main(void) {
   // 8: no UART line errors and the mtime counter advances.
   RERI_CONTROL_HI(RERI_HART_BASE) = RERI_CONTROL_HI_CLEAR;
   uint32_t t0 = CLINT_MTIME_LO;
-  check(UART_STATUS == 0 && CLINT_MTIME_LO != t0, 8);
+  check((UART_LSR & UART_LSR_ERRORS) == 0 && CLINT_MTIME_LO != t0, 8);
 
   (void)sink;
   while(1) {}

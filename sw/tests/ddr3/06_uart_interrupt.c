@@ -34,7 +34,8 @@ void main(void) {
   mtvec |= (0x00 & CSR_MTVEC_Mode) ;
   set_mtvec(mtvec);
 
-  //Route the UART RX interrupt to this hart
+  //Interrupt on received data, routed through the PLIC to this hart
+  UART_IER = UART_IER_ERBFI;
   PLIC_PRIORITY(PLIC_SRC_UART) = 1;
   PLIC_ENABLE = 1 << PLIC_SRC_UART;
   PLIC_THRESHOLD = 0;

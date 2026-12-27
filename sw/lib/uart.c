@@ -1,27 +1,30 @@
-#include <stdio.h> 
+#include <stdint.h>
 
 #include "uart.h"
 
-#define UART            (*((volatile uint32_t *) (0xC3040000)))  
-#define UART_BAUD       (*((volatile uint32_t *) (0xC3040004)))  
-#define UART_RXCOUNT    (*((volatile uint32_t *) (0xC3040008)))  
-
 void uart_set_baud(uint32_t baud)
 {
-  UART_BAUD = 50000000/baud;
+  uint32_t divisor = (UART_CLOCK_HZ + baud / 2) / baud;
+
+  UART_LCR = UART_LCR_DLAB | UART_LCR_8N1;
+  UART_DLL = divisor & 0xFF;
+  UART_DLM = (divisor >> 8) & 0xFF;
+  UART_LCR = UART_LCR_8N1;
+  UART_FCR = UART_FCR_INIT;
+  UART_MCR = 0x03;  // DTR, RTS
 }
-  
+
 void uart_write(uint8_t c)
 {
-  UART = c;
+  UART_THR = c;
 }
-  
-int uart_rxcount(void)
+
+int uart_rx_ready(void)
 {
-  return UART_RXCOUNT;
+  return UART_LSR & UART_LSR_DR;
 }
 
 uint8_t uart_getchar(void)
 {
-  return UART;
+  return UART_RBR;
 }

@@ -297,6 +297,7 @@ output logic           HDMI_TX_VS
 `endif
 `ifdef SOC_RUNNER
   , output logic [31:0] sim_uart_divisor
+  , output logic [7:0]  sim_uart_lcr
 `endif
 );
 
@@ -803,7 +804,8 @@ assign rvfi_csr_minstret_wdata = '0;
   );
   
 `ifdef SOC_RUNNER
-  assign sim_uart_divisor = uart.baud;
+  assign sim_uart_divisor = {16'b0, uart.divisor};
+  assign sim_uart_lcr = uart.lcr;
 `endif
 
   // UART and the shield (display/SD SPI) run in the peripheral domain.

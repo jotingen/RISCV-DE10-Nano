@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include "uart.h"
 
 #define PXL_BLACK   (struct display_pixel_t) {0x00,0x00,0x00}
 #define PXL_WHITE   (struct display_pixel_t) {0x1F,0x3F,0x1F}

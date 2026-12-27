@@ -72,30 +72,54 @@ unsigned parity(unsigned byte) {
     return (byte ^ (byte >> 1)) & 1;
 }
 
+// Serial frame from the 16550 line control register.
+struct UartFrame {
+    unsigned data_bits, stop_bits;
+    bool parity_enable;
+    unsigned lcr;
+
+    explicit UartFrame(unsigned lcr)
+        : data_bits(5 + (lcr & 3)), stop_bits(lcr & 4 ? 2 : 1), parity_enable(lcr & 8), lcr(lcr) {}
+    unsigned parity_bit(unsigned data) const {
+        if (lcr & 0x20) return !(lcr & 0x10); // Stick parity
+        return lcr & 0x10 ? parity(data) : !parity(data);
+    }
+    unsigned bits() const { return 1 + data_bits + parity_enable + stop_bits; }
+};
+
+// One bit lasts `divisor` peripheral clocks (see hw/rtl/periph/uart/uart.sv).
 class UartConsole {
     uint64_t tx_sample = 0, tx_period = 0, rx_edge = 0, rx_period = 0, next_poll = 0;
-    unsigned tx_bit = 0, tx_data = 0, rx_frame = 0, rx_bit = 0;
+    unsigned tx_bit = 0, tx_data = 0, rx_frame = 0, rx_bit = 0, rx_bits = 0, tx_lcr = 0;
     bool tx_active = false, rx_active = false;
 
 public:
     void before_rising(Vtop& top, uint64_t cycle) {
         if (rx_active && cycle == rx_edge) {
-            if (++rx_bit == 11) rx_active = false;
+            if (++rx_bit == rx_bits) rx_active = false;
             else {
                 top.GPIO_0_03 = (rx_frame >> rx_bit) & 1;
                 rx_edge += rx_period;
             }
         }
-        if (rx_active || top.GPIO_0_09 || !top.sim_uart_divisor || cycle < next_poll)
+        // Wait until software has finished programming the divisor latch.
+        if (rx_active || top.GPIO_0_09 || !top.sim_uart_divisor || (top.sim_uart_lcr & 0x80) ||
+            cycle < next_poll)
             return;
         const int byte = input_byte();
         if (byte == EOF) {
             next_poll = cycle + 256;
             return;
         }
-        rx_frame = (1u << 10) | (parity(byte) << 9) | (unsigned(byte) << 1);
+        const UartFrame frame(top.sim_uart_lcr);
+        const unsigned data = unsigned(byte) & ((1u << frame.data_bits) - 1);
+        rx_frame = data << 1;
+        unsigned at = 1 + frame.data_bits;
+        if (frame.parity_enable) rx_frame |= frame.parity_bit(data) << at++;
+        rx_frame |= ((1u << frame.stop_bits) - 1) << at;
+        rx_bits = frame.bits();
         rx_bit = 0;
-        rx_period = uint64_t(top.sim_uart_divisor) + 1;
+        rx_period = top.sim_uart_divisor;
         rx_edge = cycle + rx_period;
         rx_active = true;
         top.GPIO_0_03 = 0;
@@ -104,19 +128,24 @@ public:
     void after_rising(const Vtop& top, uint64_t cycle) {
         if (!tx_active) {
             if (top.GPIO_0_05 || !top.sim_uart_divisor) return;
-            tx_period = uint64_t(top.sim_uart_divisor) + 1;
+            tx_period = top.sim_uart_divisor;
             tx_sample = cycle + tx_period / 2;
+            tx_lcr = top.sim_uart_lcr;
             tx_bit = tx_data = 0;
             tx_active = true;
             return;
         }
         if (cycle != tx_sample) return;
+        const UartFrame frame(tx_lcr);
         const unsigned value = top.GPIO_0_05;
+        const unsigned parity_at = frame.data_bits + 1;
+        const unsigned stop_at = parity_at + frame.parity_enable;
         if ((tx_bit == 0 && value) ||
-            (tx_bit == 9 && value != parity(tx_data)) || (tx_bit == 10 && !value))
+            (frame.parity_enable && tx_bit == parity_at && value != frame.parity_bit(tx_data)) ||
+            (tx_bit == stop_at && !value))
             throw std::runtime_error("Invalid UART TX frame");
-        if (tx_bit >= 1 && tx_bit <= 8) tx_data |= value << (tx_bit - 1);
-        if (tx_bit++ == 10) {
+        if (tx_bit >= 1 && tx_bit <= frame.data_bits) tx_data |= value << (tx_bit - 1);
+        if (tx_bit++ == stop_at) {
             if (std::putchar(tx_data) == EOF || std::fflush(stdout) == EOF)
                 throw std::runtime_error("Cannot write UART output");
             tx_active = false;

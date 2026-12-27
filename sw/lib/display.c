@@ -2,6 +2,7 @@
 
 #include "csr.h"
 #include "display.h"
+#include "uart.h"
 #include "../include/riscv.h"
 
 #include "font8x8_basic.h"
@@ -22,8 +23,6 @@
 #define FB_BUSY         1u
 #define FB_ERROR        2u
 
-#define UART            (*((volatile uint32_t *) (0xC3040000)))  
-#define UART_BAUD       (*((volatile uint32_t *) (0xC3040004)))  
 
 #define DISPLAY_WAIT_DELAY 1 //TODO was 120
 
@@ -332,7 +331,7 @@ void console_put_char(char c) {
   //if(c == '\n') {
   //  UART = '\r';
   //}
-  UART = c;
+  uart_write(c);
 
   //TODO Need to use pointer to scroll instead of change contents
   if(!console_buffer_disabled) {
@@ -411,7 +410,7 @@ void console_puthex8(uint8_t val)
 
 void set_uart_baud(uint32_t baud)
 {
-  UART_BAUD = 50000000/baud;
+  uart_set_baud(baud);
 }
   
 #define TO_HEX(i) (i <= 9 ? '0' + i : 'A' - 10 + i)

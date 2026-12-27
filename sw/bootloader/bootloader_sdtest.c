@@ -108,7 +108,7 @@ void main(void) {
   //Set UART crazy fast for sims
   //set_uart_baud(921600);
   //LED = 0xEE;
-  set_uart_baud(9216000);
+  set_uart_baud(UART_SIM_BAUD);
 
   //LED = 0xFF;
   //console_puts("Booting DE10Nano RISCV Bootloader...\n\n");

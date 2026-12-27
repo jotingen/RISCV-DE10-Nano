@@ -5,7 +5,7 @@ int main(void) {
   uart_write('>');
   uart_write(' ');
   for (;;) {
-    if (uart_rxcount())
+    if (uart_rx_ready())
       uart_write(uart_getchar());
   }
 }

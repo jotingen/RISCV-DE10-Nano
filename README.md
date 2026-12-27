@@ -135,7 +135,8 @@ to override the default SPL in the Verilator runner, or use the existing boot
 RAM initialization override in SVUnit. For debugging without SD boot use
 `+boot=build\sw\bootloader\bootloader_preloaded.bin --ddr <program.bin>`.
 The runner models SPI SD reads and the DDR3 Avalon port, not DRAM timing.
-It bridges UART at the pin level (8 data bits, even parity, one stop bit).
+It bridges UART at the pin level, using the divisor and frame format (`LCR`)
+programmed into the 16550; firmware and U-Boot use 8N1.
 
 ### CoreMark in the simulator
 
@@ -305,7 +306,14 @@ I am using a touch display to give more feedback than just flashing lights. It i
 
 ### UART
 
-The UART has 16-byte transmit and receive FIFOs, RTS/CTS flow control, and a receive interrupt (PLIC source 1). The data, baud divisor, and receive count registers are at offsets `0x0`, `0x4`, and `0x8`. Offset `0xC` is a write-1-to-clear receive status register: bit 0 overrun (byte dropped because the FIFO was full), bit 1 parity error, bit 2 framing error (stop bit low). Other offsets return a bus error.
+The UART is a 16550A-compatible register model (`hw/rtl/periph/uart/uart.sv`), so it works with the standard `ns16550a` drivers in U-Boot and Linux and with `earlycon=uart8250,mmio32,0xc3040000`. Registers are 8 bits wide on a 4-byte stride (`reg-shift = <2>`, `reg-io-width = <4>`): RBR/THR/DLL `0x00`, IER/DLM `0x04`, IIR/FCR `0x08`, LCR `0x0C`, MCR `0x10`, LSR `0x14`, MSR `0x18`, SCR `0x1C`. Offsets from `0x20` return a bus error.
+
+- 16-byte transmit and receive FIFOs with FCR resets and receive trigger levels 1, 4, 8 and 14, receive timeout, and per-character parity, framing and break flags.
+- 5 to 8 data bits, none/even/odd/stick parity, 1 or 2 stop bits, and break transmission.
+- IIR interrupt priorities (line status, received data, timeout, THR empty, modem status); the interrupt is PLIC source 1.
+- MCR loopback, MSR with CTS (DSR and DCD read as asserted). Transmit waits for CTS; RTS is deasserted while the receive FIFO is full. A write to a full THR stalls the bus until there is room.
+
+One bit lasts `divisor` 50 MHz cycles rather than the 16550's `16 * divisor`, so describe the reference clock as 800 MHz (`clock-frequency = <800000000>`): 115200 baud uses divisor 434. A divisor of 0 stops the receiver and transmitter.
 
 ### SDCard
 
@@ -348,7 +356,7 @@ The design reports hardware errors using the conventions a RISC-V Linux system e
 Errors are handled one of two ways, depending on whether an instruction is waiting on them:
 
 1. **Bad accesses** (an address no device decodes, an unmapped register offset, or an unsupported operation) are terminated with Wishbone `Err`. The core retires the instruction as a precise load, store, or instruction access fault (`mcause` 5, 7 or 1, `mtval` = address) and logs a record in the hart RERI bank. This is what Linux expects: the kernel's fault handler (or a `fixup` entry for `get_user`-style probes) handles it, and a user access produces `SIGSEGV`/`SIGBUS`.
-2. **Device errors** that no instruction consumes (UART overrun, a DDR3 protocol violation, an SD card that never responds) are latched in the device's write-1-to-clear status register where one exists, and also sent as an event to the SoC RERI bank. The bank raises an interrupt through the PLIC, so a driver or error handler can read the record, without the access that discovered it failing.
+2. **Device errors** that no instruction consumes (UART overrun, a DDR3 protocol violation, an SD card that never responds) are latched in the device's status register where one exists (the UART's LSR, or the SD card's write-1-to-clear status), and also sent as an event to the SoC RERI bank. The bank raises an interrupt through the PLIC, so a driver or error handler can read the record, without the access that discovered it failing.
 
 The address decoder in `hw/rtl/soc/mmc_wb.sv` gives `Err` for unmapped addresses (previously it gave `Ack` and `Err` together). The instruction port decoder is built with `EXEC_ONLY`, so fetching from device space also faults.
 
@@ -356,9 +364,9 @@ The address decoder in `hw/rtl/soc/mmc_wb.sv` gives `Err` for unmapped addresses
 
 | Unit | Site | Condition | RERI class, `ec` | Also |
 | --- | --- | --- | --- | --- |
-| 1 UART | 1 | Receive FIFO full, byte dropped (overrun) | UED, 0 (other) | Status bit 0 |
-| 1 UART | 2 | Parity error | UED, 22 (I/O protocol) | Status bit 1 |
-| 1 UART | 3 | Framing error (stop bit low) | UED, 22 | Status bit 2 |
+| 1 UART | 1 | Receive FIFO full, byte dropped (overrun) | UED, 0 (other) | LSR bit 1 |
+| 1 UART | 2 | Parity error | UED, 22 (I/O protocol) | LSR bit 2 |
+| 1 UART | 3 | Framing error (stop bit low, not a break) | UED, 22 | LSR bit 3 |
 | 2 DDR3 | 1 | `readdatavalid` with no read outstanding | UED, 23 (protocol state) | |
 | 2 DDR3 | 2 | Read-response FIFO full, beat dropped | UEC, 17 (internal) | |
 | 2 DDR3 | 3 | Illegal controller state (recovered to idle) | UEC, 17 | |
@@ -372,10 +380,10 @@ Records use the core's layout: `info_0[39:32]` is the unit, `[47:40]` the site a
 `hw/rtl/soc/ras/soc_sys.sv` contains the platform interrupt and error blocks on the data bus:
 
 - **CLINT** (`0x0200_0000`, sv-riscv `riscv_clint`): `msip` at `+0x0`, `mtimecmp` at `+0x4000`, `mtime` at `+0xBFF8`. `mtime` counts at 50 MHz and also drives the core's `time` CSR.
-- **PLIC** (`0x0C00_0000`, `plic.sv`): SiFive layout (priority at `+4*id`, pending at `+0x1000`, enable at `+0x2000`, threshold at `+0x200000`, claim/complete at `+0x200004`), one M-mode context, 7 sources, priorities 0 to 7. Sources: 1 UART receive; 2, 3 and 4 the hart RERI bank's low, high and platform signals; 5, 6 and 7 the SoC RERI bank's low, high and platform signals.
+- **PLIC** (`0x0C00_0000`, `plic.sv`): SiFive layout (priority at `+4*id`, pending at `+0x1000`, enable at `+0x2000`, threshold at `+0x200000`, claim/complete at `+0x200004`), one M-mode context, 7 sources, priorities 0 to 7. Sources: 1 UART; 2, 3 and 4 the hart RERI bank's low, high and platform signals; 5, 6 and 7 the SoC RERI bank's low, high and platform signals.
 - **RERI banks** (`0xC600_0000` hart, `0xC600_1000` SoC; sv-riscv `riscv_reri`). Each bank asserts the signal chosen in its `control_0` (all off at reset) while its record is valid. Clear a record by writing `0x00030000` to `control_0 + 4` (`sinv`/`srdp`) and then complete the PLIC claim.
 
-The UART interrupt now goes through the PLIC, so firmware must enable source 1 (see `sw/tests/ddr3/06_uart_interrupt.c`). `sw/tests/ddr3/07_ras.c` exercises the whole path: it triggers an access fault, reads the hart record, takes the PLIC interrupt, clears the record, and checks the SoC bank and status registers. `sw/include/riscv.h` defines the register addresses.
+The UART interrupt goes through the PLIC, so firmware must enable it in the UART's IER and enable PLIC source 1 (see `sw/tests/ddr3/06_uart_interrupt.c`). `sw/tests/ddr3/07_ras.c` exercises the whole path: it triggers an access fault, reads the hart record, takes the PLIC interrupt, clears the record, and checks the SoC bank and status registers. `sw/include/riscv.h` defines the register addresses.
 
 ### Linux
 
@@ -389,7 +397,6 @@ Neither MMU Linux nor M-mode NOMMU Linux has booted (see [core requirements](thi
 
 The interrupt blocks currently expose `riscv,clint0` and an M-mode-only `sifive,plic-1.0.0` context (`riscv,ndev = <7>`); the timebase is 50 MHz. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Other platform gaps:
 
-- The UART is custom and has no Linux driver; a 16550-compatible register layout would allow the standard `ns16550a` driver and earlycon.
 - SD data CRC16 is captured but not checked.
 - There is no ECC on DDR3 or on the FPGA memories.
 

@@ -43,35 +43,18 @@ class uart_monitor;
                            end 
                          end
         uart_state_something: begin
-                         //$write(TXD);
-                         if(uart_state_timer == 'd10)
+                         // 8N1: the eighth sample after the start bit is D7,
+                         // and the current sample is the stop bit.
+                         if(uart_state_timer == 'd8)
                            begin
-                           //$display("");
-                           //$display("%b",{uart_buffer[10:0],TXD});
-                           //$display("%h",{uart_buffer[2],
-                           //               uart_buffer[3],
-                           //               uart_buffer[4],
-                           //               uart_buffer[5],
-                           //               uart_buffer[6],
-                           //               uart_buffer[7],
-                           //               uart_buffer[8],
-                           //               uart_buffer[9]});
-                           //$display("%c",{uart_buffer[2],
-                           //               uart_buffer[3],
-                           //               uart_buffer[4],
-                           //               uart_buffer[5],
-                           //               uart_buffer[6],
-                           //               uart_buffer[7],
-                           //               uart_buffer[8],
-                           //               uart_buffer[9]});
-                           q_UART.push_front({uart_buffer[2],
+                           q_UART.push_front({uart_buffer[0],
+                                              uart_buffer[1],
+                                              uart_buffer[2],
                                               uart_buffer[3],
                                               uart_buffer[4],
                                               uart_buffer[5],
                                               uart_buffer[6],
-                                              uart_buffer[7],
-                                              uart_buffer[8],
-                                              uart_buffer[9]});
+                                              uart_buffer[7]});
                            $write("%c",q_UART[0]);
                            uart_state_timer <= '0;
                            uart_state_idle <= '1;

@@ -19,9 +19,6 @@
 
 #define REG32(addr)       (*((volatile unsigned int *) (addr)))
 
-// Line status, write 1 to clear: bit 0 RX overrun, 1 parity, 2 framing error.
-#define UART_STATUS       REG32(0xC304000C)
-
 // Write 1 to clear: bit 0 no R1 response (card absent), 1 no data start token.
 #define SDCARD_STATUS     REG32(0xC400001C)
 

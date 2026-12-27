@@ -93,11 +93,22 @@ module de10_peripherals_tb;
     transfer(KEYS_PORT, 0, 0, 4'b1000, '0, '0);
     transfer(KEYS_PORT, 0, 4, 4'b1000, '0, 32'h0100_0000);
 
-    transfer(UART_PORT, 1, 4, 4'b1111, 32'h0F00_0000);
-    transfer(UART_PORT, 0, 4, 4'b1111, '0, 32'h0F00_0000);
-    transfer(UART_PORT, 1, 0, 4'b1000, 32'ha700_0000);
+    // 16550 setup: divisor 16 (one bit per 16 clocks), 8 data bits, even parity.
+    transfer(UART_PORT, 1, 'h0C, 4'b1000, 32'h8000_0000);
+    transfer(UART_PORT, 1, 'h00, 4'b1000, 32'h1000_0000);
+    transfer(UART_PORT, 1, 'h04, 4'b1000, 32'h0000_0000);
+    transfer(UART_PORT, 0, 'h00, 4'b1111, '0, 32'h1000_0000);
+    transfer(UART_PORT, 1, 'h0C, 4'b1111, 32'h1B00_0000);
+    transfer(UART_PORT, 0, 'h0C, 4'b1000, '0, 32'h1B00_0000);
+    transfer(UART_PORT, 1, 'h08, 4'b1000, 32'h0700_0000);
+    transfer(UART_PORT, 1, 'h04, 4'b1000, 32'h0100_0000);
+    transfer(UART_PORT, 0, 'h08, 4'b1000, '0, 32'hC100_0000);
+    transfer(UART_PORT, 1, 'h1C, 4'b1000, 32'h5A00_0000);
+    transfer(UART_PORT, 0, 'h1C, 4'b1000, '0, 32'h5A00_0000);
+    transfer(UART_PORT, 1, 'h00, 4'b1000, 32'ha700_0000);
     repeat (BAUD) @(negedge clk);
     assert (txd && !irq) else $fatal(1, "UART ignored CTS");
+    transfer(UART_PORT, 0, 'h14, 4'b1000, '0, 32'h0000_0000);
     cts = 1;
     @(negedge txd);
     repeat (BAUD / 2) @(negedge clk);
@@ -111,11 +122,13 @@ module de10_peripherals_tb;
     assert (txd) else $fatal(1, "Wrong UART parity bit");
     repeat (BAUD + 4) @(negedge clk);
     assert (txd && irq && !rts) else $fatal(1, "UART loopback stop bit or RX interrupt missing");
-    transfer(UART_PORT, 0, 8, 4'b1000, '0, 32'h0100_0000);
-    transfer(UART_PORT, 0, 0, 4'b1000, '0, 32'ha700_0000);
+    // The receiver samples mid stop bit, so the transmitter is still busy (TEMT=0).
+    transfer(UART_PORT, 0, 'h14, 4'b1000, '0, 32'h2100_0000);
+    transfer(UART_PORT, 0, 'h08, 4'b1000, '0, 32'hC400_0000);
+    transfer(UART_PORT, 0, 'h00, 4'b1000, '0, 32'ha700_0000);
     assert (!irq) else $fatal(1, "UART RX interrupt stuck after reading the FIFO");
-    transfer(UART_PORT, 0, 12, 4'b1000, '0, '0);
-    expect_err(32'hc304_0010);
+    transfer(UART_PORT, 0, 'h14, 4'b1000, '0, 32'h6000_0000);
+    expect_err(32'hc304_0020);
     expect_err(32'h3000_0000);
 
     cts = 0;
@@ -127,12 +140,32 @@ module de10_peripherals_tb;
     assert (rsp.Stall && !rsp.Ack) else $fatal(1, "Full UART TX FIFO accepted another byte");
     @(negedge clk);
     req = '0;
-    transfer(UART_PORT, 0, 8, 4'b1000, '0, '0);
-    $finish;
+    transfer(UART_PORT, 0, 'h14, 4'b1000, '0, '0);
+
+    // A transmit FIFO reset empties THR; enabling ETBEI then raises THRE,
+    // which reading IIR clears.
+    transfer(UART_PORT, 1, 'h08, 4'b1000, 32'h0700_0000);
+    transfer(UART_PORT, 0, 'h14, 4'b1000, '0, 32'h6000_0000);
+    transfer(UART_PORT, 1, 'h04, 4'b1000, 32'h0200_0000);
+    assert (irq) else $fatal(1, "UART THRE interrupt missing");
+    transfer(UART_PORT, 0, 'h08, 4'b1000, '0, 32'hC200_0000);
+    transfer(UART_PORT, 0, 'h08, 4'b1000, '0, 32'hC100_0000);
+    assert (!irq) else $fatal(1, "UART THRE interrupt not cleared by IIR read");
+
+    // Internal loopback ignores CTS, keeps TXD idle and receives the byte.
+    transfer(UART_PORT, 1, 'h04, 4'b1000, 32'h0000_0000);
+    transfer(UART_PORT, 1, 'h10, 4'b1000, 32'h1000_0000);
+    transfer(UART_PORT, 1, 'h00, 4'b1000, 32'h3C00_0000);
+    repeat (12 * BAUD) begin
+      @(negedge clk);
+      assert (txd) else $fatal(1, "UART TXD active in loopback");
+    end
+    transfer(UART_PORT, 0, 'h14, 4'b1000, '0, 32'h6100_0000);
+    transfer(UART_PORT, 0, 'h00, 4'b1000, '0, 32'h3C00_0000);    $finish;
   end
 
   initial begin
-    #10000;
+    #50000;
     $fatal(1, "Peripheral test timed out");
   end
 endmodule

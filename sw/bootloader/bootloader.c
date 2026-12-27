@@ -89,7 +89,7 @@ void main(void) {
 
   //Set UART crazy fast for sims
   //set_uart_baud(921600);
-  set_uart_baud(9216000);
+  set_uart_baud(UART_SIM_BAUD);
   //set_uart_baud(921600);
 
   console_clear();

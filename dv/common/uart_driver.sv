@@ -17,7 +17,6 @@ class uart_driver;
   logic uart_state_D5;
   logic uart_state_D6;
   logic uart_state_D7;
-  logic uart_state_P0;
   logic uart_state_stop;
   logic [3:0] uart_state_timer;
   logic [11:0] uart_buffer;
@@ -35,7 +34,6 @@ class uart_driver;
     uart_state_D5  = '0;
     uart_state_D6  = '0;
     uart_state_D7  = '0;
-    uart_state_P0  = '0;
     uart_state_stop  = '0;
     uart_state_timer  = '0;
     uart_sample = 0;
@@ -62,7 +60,6 @@ class uart_driver;
     uart_state_D5    <= '0;
     uart_state_D6    <= '0;
     uart_state_D7    <= '0;
-    uart_state_P0    <= '0;
     uart_state_stop  <= '0;
 
     case('1)
@@ -170,22 +167,11 @@ class uart_driver;
                         RXD = q_UART[0][7];
                         if(uart_sample%240 == 0)
                           begin
-                          uart_state_P0 <= '1;
-                          end 
-                        else 
-                          begin
-                            uart_state_D7 <= '1;
-                          end
-                        end
-      uart_state_P0:    begin
-                        RXD = ^q_UART[0];
-                        if(uart_sample%240 == 0)
-                          begin
                           uart_state_stop <= '1;
                           end 
                         else 
                           begin
-                            uart_state_P0 <= '1;
+                            uart_state_D7 <= '1;
                           end
                         end
       uart_state_stop:  begin

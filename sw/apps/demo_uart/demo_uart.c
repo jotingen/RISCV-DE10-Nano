@@ -9,7 +9,7 @@
 
 void main(void) {
 
-  uart_set_baud(9216000);
+  uart_set_baud(UART_SIM_BAUD);
 
   uart_write('A');
   LED_set('A');
