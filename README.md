@@ -187,9 +187,12 @@ tick interval does not overflow.
 | Design hash | Design features | CoreMark results | CoreMark/MHz |
 | --- | --- | --- | --- |
 | `41831fca8d69` | 68 MHz RV32IMAC with Sv32; 8 KiB each L1I/L1D, 256 KiB unified L2, DDR3 | Performance: 42.237 guest iter/s (1 iteration), 42.321 (3 iterations). Validation: 42.252 guest iter/s (1 iteration). Both seed sets matched reference CRCs; no reportable score. | 0.62 (preliminary) |
+| `1dfd0881cfca` | 55 MHz on the board; core `348503692692` adds ROB renaming, out-of-order ALU issue, TAGE prediction and native 16-byte L1I line fetch; same caches | Performance: 60.021 guest iter/s (1 iteration), 60.173 (3 iterations). Validation: 59.792 guest iter/s (1 iteration). Both seed sets matched reference CRCs; no reportable score. | 0.88 (preliminary) |
 
 CoreMark/MHz divides the performance run's guest iterations per second by the
-core clock frequency in MHz.
+core clock frequency in MHz. `soc_sim` always runs the core at 68 MHz (DDR3 at
+100 MHz), so it is computed against 68 MHz even for designs built for a lower
+board clock.
 
 Timing and resources for the same designs come from a full Quartus Prime Lite
 25.1 compile (`quartus_sh --flow compile`) of a clean checkout at that hash.
@@ -199,6 +202,7 @@ the worst over all corners and constrained clocks.
 | Design hash | Core clock | Core Fmax | Worst setup slack | Worst hold slack | ALMs | Registers | M10K blocks | DSP blocks |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `41831fca8d69` | 68 MHz | 74.93 MHz | 1.359 ns (core clock) | 0.070 ns (JTAG) | 12,077 / 41,910 (29%) | 19,051 | 383 / 553 (69%) | 6 / 112 (5%) |
+| `1dfd0881cfca` | 55 MHz | 59.16 MHz | 1.278 ns (core clock) | 0.076 ns (HPS DDR3 write clock) | 22,407 / 41,910 (53%) | 30,101 | 396 / 553 (72%) | 6 / 112 (5%) |
 
 The timing report's extra HPS SDRAM `HPS_DDR3_DQ` path listings show negative
 slack in every build; they come from the hard memory interface's own report
