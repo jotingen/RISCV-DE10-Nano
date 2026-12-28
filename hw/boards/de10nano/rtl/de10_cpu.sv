@@ -17,9 +17,7 @@ module de10_cpu (
   output riscv_pkg::rvfi_t [riscv_pkg::REGISTER_PORTS-1:0] rvfi
 );
   wishbone_pkg::bus_rsp_t cpu_inst_rsp;
-`ifdef SV_RISCV_FETCH_LINES
   logic [127:0] cpu_inst_line;
-`endif
 
   // The board's instruction bus presents the most-significant byte first.
   function automatic logic [31:0] little_endian_word(input logic [31:0] word);
@@ -29,28 +27,25 @@ module de10_cpu (
   always_comb begin
     cpu_inst_rsp = bus_inst_rsp;
     cpu_inst_rsp.Data = little_endian_word(bus_inst_rsp.Data);
-`ifdef SV_RISCV_FETCH_LINES
     for (int w = 0; w < 4; w++)
       cpu_inst_line[w*32+:32] = little_endian_word(bus_inst_line_data[w*32+:32]);
-`endif
   end
 
   // Board peripherals (SD-card SPI, DDR3) can stall longer than the core's
   // default bus watchdog; mmc_wb answers unmapped addresses with Err, and every
   // slave terminates each access, so no bus watchdog is needed.
+  // L1I returns its 16-byte line with each DDR3 instruction Ack; the boot ROM
+  // returns single words. The core's pipelined RAM read window (RAM_BYTES) stays
+  // disabled because L1D does not accept pipelined reads.
   riscv_top #(
-`ifdef SV_RISCV_FETCH_LINES
     .FETCH_LINES(1),
-`endif
     .BUS_TIMEOUT(0)
   ) cpu (
     .clock(clk),
     .reset(rst),
     .bus_inst_rsp(cpu_inst_rsp),
-`ifdef SV_RISCV_FETCH_LINES
     .bus_inst_line_valid(bus_inst_line_valid),
     .bus_inst_line_data(cpu_inst_line),
-`endif
     .bus_inst_req(bus_inst_req),
     .bus_data_rsp(bus_data_rsp),
     .bus_data_req(bus_data_req),

@@ -422,7 +422,7 @@ logic [31:0] IRQ;
 // Peripheral buses cross through wb_cdc bridges. Reset asserts asynchronously
 // from KEY[0] (the board reset pin is burned out) or PLL unlock, and releases
 // the peripheral domain first and the core last.
-localparam CORE_CLK_FREQ = "68.0 MHz";
+localparam CORE_CLK_FREQ = "55.0 MHz";
 
 logic periph_clk;
 logic periph_rst;

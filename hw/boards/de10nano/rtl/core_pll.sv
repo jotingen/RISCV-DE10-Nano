@@ -3,7 +3,7 @@
 // In simulation the reference clock is passed straight through and the
 // testbench chooses the core frequency.
 module core_pll #(
-  parameter OUT_FREQ = "68.0 MHz"
+  parameter OUT_FREQ = "55.0 MHz"
 ) (
   input  logic refclk,
   input  logic rst,

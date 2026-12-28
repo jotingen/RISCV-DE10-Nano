@@ -968,11 +968,16 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_pkg.svh
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_csr.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_reg.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_ifu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_br_tage.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_idu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_decode.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_exu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_exu_rename.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_exu_issue.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_exu_read.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_exu_execute.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_ram_reads.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_exu_alu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_exu_muldiv.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../third_party/sv-riscv/rtl/riscv_exu_ctl.sv

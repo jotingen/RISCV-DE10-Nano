@@ -43,21 +43,19 @@ def main():
     parser.add_argument("program", type=Path, help=f"raw binary linked to start at {DDR_BASE:#x}")
     parser.add_argument("--cycles", type=int, help="stop after this many core cycles from launch or restore")
     parser.add_argument("--cold-boot", action="store_true", help="boot from reset without using the checkpoint cache")
-    parser.add_argument("--fetch-lines", action="store_true", help="use the simulator built with --core-root")
     parser.add_argument("--nodisplay", action="store_true", help="run without the Waveshare TFT window (shown by default on Windows)")
     args = parser.parse_args()
     if args.cycles is not None and args.cycles < 1:
         parser.error("--cycles must be positive")
 
     exe = "soc_sim.exe" if os.name == "nt" else "soc_sim"
-    simulator = ROOT / "build" / ("soc-sim-lines" if args.fetch_lines else "soc-sim") / exe
+    simulator = ROOT / "build" / "soc-sim" / exe
     try:
         max_size = BOOT_SCRIPT_ADDR - DDR_BASE
         if not 0 < args.program.stat().st_size <= max_size:
             parser.error(f"the program must be 1 to {max_size} bytes to fit below boot.scr")
         if not simulator.is_file():
-            options = " --core-root <path-to-sv-riscv>" if args.fetch_lines else ""
-            parser.exit(1, f"Simulator not found: {simulator}. Run python util\\build_soc_sim.py{options} first.\n")
+            parser.exit(1, f"Simulator not found: {simulator}. Run python util\\build_soc_sim.py first.\n")
         add_local_tools_to_path()
         missing = [tool for tool in ("mkimage", "mformat", "mcopy") if not shutil.which(tool)]
         if missing:

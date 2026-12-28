@@ -3,11 +3,16 @@ third_party/sv-riscv/rtl/riscv_csr_pkg.svh
 third_party/sv-riscv/rtl/riscv_pkg.svh
 third_party/sv-riscv/rtl/riscv_top.sv
 third_party/sv-riscv/rtl/riscv_csr.sv
-third_party/sv-riscv/rtl/riscv_reg.sv
 third_party/sv-riscv/rtl/riscv_ifu.sv
+third_party/sv-riscv/rtl/riscv_br_tage.sv
 third_party/sv-riscv/rtl/riscv_idu.sv
 third_party/sv-riscv/rtl/riscv_decode.sv
 third_party/sv-riscv/rtl/riscv_exu.sv
+third_party/sv-riscv/rtl/riscv_exu_rename.sv
+third_party/sv-riscv/rtl/riscv_exu_issue.sv
+third_party/sv-riscv/rtl/riscv_exu_read.sv
+third_party/sv-riscv/rtl/riscv_exu_execute.sv
+third_party/sv-riscv/rtl/riscv_ram_reads.sv
 third_party/sv-riscv/rtl/riscv_exu_alu.sv
 third_party/sv-riscv/rtl/riscv_exu_muldiv.sv
 third_party/sv-riscv/rtl/riscv_exu_ctl.sv

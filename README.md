@@ -8,9 +8,9 @@
 
 ## Design overview
 
-This project implements a 32-bit RISC-V system-on-chip on the DE10-Nano FPGA. An RV32IMC core uses Wishbone to access on-chip memory, DDR3, and peripherals for serial I/O, display output, GPIO, and SD card access. The system runs bare-metal C programs such as Conway's Game of Life.
+This project implements a 32-bit RISC-V system-on-chip on the DE10-Nano FPGA. An RV32IMAC core with Sv32 virtual memory and M/S/U privilege modes uses Wishbone to access on-chip memory, cached DDR3, and peripherals: a 16550-compatible UART, the display and SD card on an Arduino shield, and GPIO. The board boots bare-metal programs and U-Boot from the SD card, and OpenSBI plus Linux boot to a UART terminal in simulation.
 
-Long-term goals are to boot a Linux kernel from an SD card and run Doom using game data stored on the card.
+Long-term goals are to boot Linux from the SD card on the board and run Doom using game data stored on the card.
 
 ## Repository layout
 
@@ -48,7 +48,7 @@ Keep board projects, IP generation inputs, and the generated IP used by builds i
 
 ### CPU
 
-The DE10-Nano uses the [sv-riscv](https://github.com/jotingen/sv-riscv) RV32IMC core over separate instruction and data Wishbone ports. Initialize dependencies with `git submodule update --init --recursive`.
+The DE10-Nano uses the [sv-riscv](https://github.com/jotingen/sv-riscv) RV32IMAC core over separate instruction and data Wishbone ports. The core renames onto a reorder buffer with out-of-order ALU issue and TAGE branch prediction, and the board enables its native 16-byte instruction-line fetch from L1I. Initialize dependencies with `git submodule update --init --recursive`.
 
 Run `make sw` before building `hw/boards/de10nano/quartus/DE10Nano.qpf` in the Quartus GUI so the on-chip boot RAM has its firmware image. `make fpga` and the VS Code analysis and full synthesis tasks build the firmware automatically. The board top is `hw/boards/de10nano/rtl/top.sv`; no Scala generation step is needed. The Verilator board build uses `hw/boards/de10nano/de10nano.f` with `SIM` defined and the Quartus simulation libraries.
 
@@ -72,17 +72,9 @@ python util\build_soc_sim.py
 python util\run_soc_sim.py C:\path\to\program.bin
 ```
 
-To test the native 128-bit L1I path with a line-capable `sv-riscv` checkout,
-build a separate simulator. The pinned submodule and default simulator are
-not changed:
-
-```powershell
-python util\build_soc_sim.py --core-root ..\sv-riscv
-python util\run_soc_sim.py --fetch-lines C:\path\to\program.bin
-```
-
-The boot ROM still returns one word per fetch. DDR3 instruction fetches return
-the line already read by L1I; the data cache and DDR3 interfaces are unchanged.
+The boot ROM returns one word per fetch. DDR3 instruction fetches also return
+the 16-byte line already read by L1I, which the core consumes natively
+(`FETCH_LINES=1`); the data cache and DDR3 interfaces are unchanged.
 
 The binary must start at DDR3 address `0x10000000` and be no larger than 8 MiB
 so it does not overwrite `boot.scr`. The launcher needs U-Boot's `mkimage` and
@@ -157,7 +149,7 @@ The benchmark uses the pinned, unmodified [EEMBC CoreMark](https://github.com/ee
 workload with the DE10-Nano UART and timer port. First run **Build: SoC simulator
 (Verilator)** and **Build: Firmware** in VS Code. Then use **Tasks: Run Task**:
 
-| Task | Expected wall-clock time |
+| Task | Expected wall-clock time (measured on `41831fca8d69`) |
 | --- | --- |
 | **CoreMark: Smoke (1 iteration)** | About 35 seconds |
 | **CoreMark: Performance (450 iterations)** | About 80-85 minutes |
@@ -292,7 +284,7 @@ linked upstream release and this tree's board port are its source.
 
 Run `make test-peripherals` with Verilator to exercise the LED, keys, and UART without the Quartus simulation libraries.
 
-The replacement CPU starts at `0x200`. The firmware linker scripts place code there, and the build emits word-addressed `.32.mif` images that initialize FPGA RAM in simulation.
+The CPU starts at `0x200`. The firmware linker scripts place code there, and the build emits word-addressed `.32.mif` images that initialize FPGA RAM in simulation.
 
 ### Building firmware
 
@@ -308,21 +300,15 @@ Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-
 
 Build with Quartus Prime Lite 25.1 Standard: run `make fpga` (or `quartus_sh --flow compile DE10Nano -c DE10Nano` from `hw/boards/de10nano/quartus/`), or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The core clock is set by `CORE_CLK_FREQ` in `top.sv` (see [Clocks and reset](#clocks-and-reset)); the core's multiplier (2 cycles) and divider (17 cycles) are multicycle units, described in the [sv-riscv README](third_party/sv-riscv/README.md#multiplier-and-divider).
 
-To use a line-capable core on the FPGA, run
-`python util\prepare_line_fetch.py --core-root ..\sv-riscv` from the board root
-and open the generated `hw\boards\de10nano\quartus\DE10NanoLines.qpf`.
-It uses the same board pins and IP as the default project but takes the core
-source list from the supplied checkout.
-
 If the checkout is in OneDrive and Quartus reports `Cannot write to directory ... incremental_db`, OneDrive has marked the new folders read-only. Clear the attribute from PowerShell in `hw/boards/de10nano/quartus/` and rebuild: `Get-ChildItem db,incremental_db -Recurse -Directory -Force | ForEach-Object { attrib -R -P $_.FullName }; attrib -R -P db; attrib -R -P incremental_db`.
 
-Use the tests in `third_party/sv-riscv` for standalone CPU verification. The legacy SoC simulation monitor still exposes six RVFI slots, but only the replacement core's slots carry events and CSR trace fields are not available.
+Use the tests in `third_party/sv-riscv` for standalone CPU verification. The SoC simulation monitor exposes six RVFI slots; only the core's retirement channel carries events, and CSR trace fields are not available.
 
 ### Clocks and reset
 
 | Clock | Source | Frequency | Logic |
 | -- | -- | -- | -- |
-| `clk` | `core_pll` from `FPGA_CLK1_50` | 68 MHz (`CORE_CLK_FREQ`) | CPU, caches, on-chip RAM, bus, CLINT, PLIC, LEDs, keys |
+| `clk` | `core_pll` from `FPGA_CLK1_50` | 55 MHz (`CORE_CLK_FREQ`) | CPU, caches, on-chip RAM, bus, CLINT, PLIC, LEDs, keys |
 | `periph_clk` | `FPGA_CLK2_50` | 50 MHz | UART, shield SPI (display, SD card), `mtime` timebase |
 | `DDR3_CLK` | Qsys PLL from `FPGA_CLK1_50` | 100 MHz | DDR3 Avalon port |
 
@@ -334,7 +320,7 @@ Simulation drives the core at 66.7 MHz and the peripheral clock at 50 MHz with a
 
 ### Display
 
-I am using a touch display to give more feedback than just flashing lights. It is based around the Arduino Shield format, and is driven via SPI.
+A Waveshare 480x320 ILI9486 touch shield in the Arduino header is driven over SPI. The display controller presents a DDR3 framebuffer (RGB565 or XRGB8888) to the panel by DMA; see [Device Register Mapping](#device-register-mapping).
 
 ### UART
 
@@ -349,11 +335,11 @@ One bit lasts `divisor` 50 MHz cycles rather than the 16550's `16 * divisor`, so
 
 ### SDCard
 
-The display shield also has a sdcard port on it, accessed via SPI. I've figured out how to handshake with an SDCARD and am able to read sectors from it. The next step here is to work on a FAT driver so I will be able to load a program from it.
+The shield's SD card slot shares its SPI bus. `hw/rtl/periph/sdcard/sdcard.sv` sends commands and transfers 512-byte blocks; U-Boot's MMC driver (`sw/uboot/mmc.c`) and `sw/lib/sdcard.c` use it to read raw sectors and FAT partitions (see [SD boot image format](#sd-boot-image-format)). Writes are not supported.
 
 ### DDR3
 
-DDR3 is reached through the HPS SDRAM controller's FPGA-to-SDRAM Avalon-MM port, behind a cache hierarchy and clock-crossing FIFOs. Requests follow the Avalon `waitrequest` handshake: each read or write is issued once and held until accepted, and reads complete on `readdatavalid`. An earlier version ignored `waitrequest` and compensated by issuing every request three times. Writing 1 to `DDR3CNTL` (`0xC500_0000`) writes back the caches and invalidates the L1s; the write is acknowledged once DDR3 is up to date, so code written through the data bus can then be fetched.
+DDR3 is reached through the HPS SDRAM controller's FPGA-to-SDRAM Avalon-MM port, behind a cache hierarchy and clock-crossing FIFOs. Requests follow the Avalon `waitrequest` handshake: each read or write is issued once and held until accepted, and reads complete on `readdatavalid`. Writing 1 to `DDR3CNTL` (`0xC500_0000`) writes back the caches and invalidates the L1s; the write is acknowledged once DDR3 is up to date, so code written through the data bus can then be fetched.
 
 The caches (`hw/rtl/mem/cache/`) use M10K block RAM and 16-byte lines:
 
@@ -363,21 +349,21 @@ The caches (`hw/rtl/mem/cache/`) use M10K block RAM and 16-byte lines:
 | L1D | 8 KB | direct-mapped, write-back, write-allocate, byte writes |
 | L2 | 256 KB | unified, 4-way, pseudo-LRU, write-back |
 
-`cache_hier` connects the L1s to the L2, and the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 100 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8–16x range. The whole design uses 29% of the ALMs and 69% of the M10K blocks, and meets timing with the core at 68 MHz (worst-corner Fmax 74.9 MHz; see [CoreMark results by design](#coremark-results-by-design) for per-design timing).
+`cache_hier` connects the L1s to the L2, and the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 100 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8–16x range. See [CoreMark results by design](#coremark-results-by-design) for per-design resource use and timing.
 
 Load latency in core cycles, from the cycle the CPU presents the request to the cycle its Ack is visible, read from the cache state machines (each level spends one cycle reading its RAMs and one comparing tags):
 
-| Case | Cycles | At 68 MHz |
+| Case | Cycles | At 55 MHz |
 | -- | -- | -- |
-| L1 hit (best case) | 2 | 29 ns |
-| L1 miss, L2 hit | 5 | 74 ns |
-| L1 miss with a dirty L1D victim, L2 hit | 8 | 118 ns |
-| L2 miss (estimate: DDR3 clock crossing both ways plus the HPS controller's read latency) | 22–32 | 320–470 ns |
-| L2 miss with a dirty L2 victim | add 4–6 | add 60–90 ns |
-| UART or SD card register read through `wb_cdc` | 8–11 | 120–160 ns |
-| UART or SD card register write (posted) | 2 | 29 ns |
+| L1 hit (best case) | 2 | 36 ns |
+| L1 miss, L2 hit | 5 | 91 ns |
+| L1 miss with a dirty L1D victim, L2 hit | 8 | 145 ns |
+| L2 miss (estimate: DDR3 clock crossing both ways plus the HPS controller's read latency) | 22–32 | 400–580 ns |
+| L2 miss with a dirty L2 victim | add 4–6 | add 73–109 ns |
+| UART or SD card register read through `wb_cdc` | 8–11 | 145–200 ns |
+| UART or SD card register write (posted) | 2 | 36 ns |
 
-The L1s accept one request every two cycles, so back-to-back hits cost 2 cycles each. With typical hit rates (about 95% in the 8 KB L1s and 90% of L1 misses hitting in the L2) the average access is about 2 + 0.05 × (3 + 0.1 × 25) ≈ 2.3 cycles. The `dv/ddr3` random-traffic tests in the next section, which use a small simulated DDR3 latency, average 3.0 to 5.9 cycles per access because their random addresses miss far more often than real code. In simulation each DDR3 miss takes about 300 core cycles, because the DDR3 model is slow; this only affects simulation time.
+The L1s accept one request every two cycles, so back-to-back hits cost 2 cycles each. With typical hit rates (about 95% in the 8 KB L1s and 90% of L1 misses hitting in the L2) the average access is about 2 + 0.05 × (3 + 0.1 × 25) ≈ 2.3 cycles. The `dv/ddr3` random-traffic tests, which use a small simulated DDR3 latency, average 3.0 to 5.9 cycles per access because their random addresses miss far more often than real code. In simulation each DDR3 miss takes about 300 core cycles, because the DDR3 model is slow; this only affects simulation time.
 
 ## Error handling and interrupts
 
@@ -429,33 +415,21 @@ MMU Linux boots to a userspace echo terminal in the Verilator simulator; it has 
 
 `sw/linux/de10nano.dts` describes the platform: `riscv,clint0`, `sifive,plic-1.0.0` with M- and S-mode contexts (`interrupts-extended = <&cpu_intc 11 &cpu_intc 9>`, `riscv,ndev = <7>`), the `ns16550a` UART and 64 MiB of DDR3; the timebase is 50 MHz.
 
-To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work directory (outside OneDrive on Windows, for example `C:\tmp\rvlinux`) and run `util/build_linux.sh <work-dir>` from the repository root in a Linux or MSYS2 shell with `riscv-none-elf-gcc`, `ld.lld`, `make`, `gcc`, `bison`, `flex`, `bc`, `perl` and `cpio`. The bare-metal GNU linker cannot link the vDSO or the position-independent OpenSBI, so both use `ld.lld`; under MSYS2 the script also wraps the native Windows tools so Kbuild can parse their output. A full build takes about 15 minutes there. Outputs go to `build/linux/out`, including `linux-ddr.bin` (OpenSBI at offset 0, the kernel at 4 MiB). `python dv/verilator/check_linux.py` boots that image with `soc_sim` and checks the echo: the prompt appears after about 28 minutes of wall-clock time (2.8 s of guest time), and a typed line is echoed within seconds. On the board at 68 MHz the same boot should reach the prompt in a few seconds once the images are loaded from SD.
+To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work directory (outside OneDrive on Windows, for example `C:\tmp\rvlinux`) and run `util/build_linux.sh <work-dir>` from the repository root in a Linux or MSYS2 shell with `riscv-none-elf-gcc`, `ld.lld`, `make`, `gcc`, `bison`, `flex`, `bc`, `perl` and `cpio`. The bare-metal GNU linker cannot link the vDSO or the position-independent OpenSBI, so both use `ld.lld`; under MSYS2 the script also wraps the native Windows tools so Kbuild can parse their output. A full build takes about 15 minutes there. Outputs go to `build/linux/out`, including `linux-ddr.bin` (OpenSBI at offset 0, the kernel at 4 MiB). `python dv/verilator/check_linux.py` boots that image with `soc_sim` and checks the echo: the prompt appears after about 30–40 minutes of wall-clock time (about 2.3 s of guest time), and a typed line is echoed within seconds. On the board at 55 MHz the same boot should reach the prompt in a few seconds once the images are loaded from SD.
 
 Next steps are an SD boot path (U-Boot SPL loading `fw_jump.bin` and the kernel), BusyBox with a Linux C library, two userspace processes with distinct mappings, and then the SD block driver, display and input for Doom. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Other platform gaps:
 - SD data CRC16 is captured but not checked.
 - There is no ECC on DDR3 or on the FPGA memories.
 
-## TODO:
-
- - ~~SDCard read/write~~
- - ~~DDR3 read/write~~
- - ~~Branch Predictor~~
- - Out-of-order Execution
- - Decode FAT table
- - Implement Wishbone Bus
- - ~~Interrupts~~ (CLINT and PLIC)
-
-## Memory map:
+## Memory map
 
 | Device    | Addr High   | Addr Low    |
 | --        | --          | --          |
-| LCL MEM   | 'h0001_FFFF | 'h0000_0000 |
+| LCL MEM   | 'h0000_FFFF | 'h0000_0000 |
 | DDR3 MEM  | 'h13FF_FFFF | 'h1000_0000 |
 | LED       | 'hC000_FFFF | 'hC000_0000 |
 | KEYS      | 'hC100_FFFF | 'hC100_0000 |
-| JOYSTICK  | 'hC101_FFFF | 'hC101_0000 |
 | DISPLAY   | 'hC200_FFFF | 'hC200_0000 |
-| DISPBUFF  | 'hC301_FFFF | 'hC300_0000 |
 | UART      | 'hC304_FFFF | 'hC304_0000 |
 | SDCARD    | 'hC400_FFFF | 'hC400_0000 |
 | DDR3 CNTL | 'hC500_FFFF | 'hC500_0000 |
@@ -463,7 +437,7 @@ Next steps are an SD boot path (U-Boot SPL loading `fw_jump.bin` and the kernel)
 | PLIC      | 'h0FFF_FFFF | 'h0C00_0000 |
 | RERI hart | 'hC600_0FFF | 'hC600_0000 |
 | RERI SoC  | 'hC600_1FFF | 'hC600_1000 |
-| DEBUG     | 'hD000_FFFF | 'hD000_0000 |
+| DEBUG     | 'hD000_07FF | 'hD000_0000 |
 
 ## Device Register Mapping
 
@@ -506,24 +480,6 @@ emulation; the kernel driver is not part of this tree. The panel doesn't
 automatically reflect writes to DDR3, so `simple-framebuffer` alone isn't
 sufficient. A driver should order framebuffer writes before present and wait
 for busy to clear before reusing submitted pixels.
-|'hC200_0100 | Text Clear|
-|'hC200_0104 | Text Cursor [23:16]-X [15:8]-Y|
-|'hC200_0108 | Text Put                       [7:0]-Char|
-|'hC200_010C | Text Put At [23:16]-X [15:8]-Y [7:0]-Char|
-|'hC200_0110 | Text Color  [21:16]-R [13:8]-G [5:0]-B |
-
-|DispBuff ||
-|--|--|
-|'hC300_0000 | Framebuffer (0,0)|
-|'hC300_0004 | Framebuffer (1,0)|
-|...|...|
-|'hC301_3FF8 | Framebuffer (158,127)|
-|'hC301_3FFC | Framebuffer (159,127)|
-|'hC301_4000 | Textbuffer  (0,0)|
-|'hC301_4004 | Textbuffer  (1,0)|
-|...|...|
-|'hC301_44F8 | Textbuffer  (18,15)|
-|'hC301_44FC | Textbuffer  (19,15)|
 
 |SDCard ||
 |--|--|
@@ -537,15 +493,3 @@ for busy to clear before reusing submitted pixels.
 |'hC400_001C | Status (write 1 to clear): [0] response timeout, [1] data token timeout|
 |'hC400_0020 | SPI SCK divider [15:0]: SCK = 50 MHz / (divider + 1), reset 6 (about 7.1 MHz). Use about 124 (400 kHz) during card initialization; `sdcard_on()` in `sw/lib/sdcard.c` does this and restores 6 afterwards|
 |'hC400_0200 - 'hC400_040F | Data buffer (512-byte block, CRC and padding)|
-
-## DDR3 Caching
-
-The `dv/ddr3` tests time random instruction and data traffic with a simulated DDR3 access time of about 25 cycles; the first four rows are from the earlier caches built from registers inside the DDR3 block.
-
-| Inst       | Mem        | Inst+Mem   | Config |
-| --         | --         | --         | -- |
-| 26.3cyc/op | 33.6cyc/op | 29.8cyc/op | 1 entry for inst, 16 entry lru for mem|
-| 22.8cyc/op | 25.4cyc/op | 20.8cyc/op | Cache extracted from DDR3 and modularized. Inst cache matched to mem. Mem interface ported to wishbone.
-| 21.5cyc/op | 25.2cyc/op | 19.9cyc/op | Add dirty bit to skip writebacks
-| 20.8cyc/op | 21.5cyc/op | 17.5cyc/op | Grow from 16-entry to 32-entry (256B to 512B)
-| 4.7cyc/op  | 5.9cyc/op  | 3.0cyc/op  | 8KB L1I + 8KB L1D + 256KB L2 in M10K, timed after the reset invalidation walk
