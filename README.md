@@ -12,6 +12,35 @@ This project implements a 32-bit RISC-V system-on-chip on the DE10-Nano FPGA. An
 
 Long-term goals are to boot Linux from the SD card on the board and run Doom using game data stored on the card.
 
+## Performance
+
+| Design | CoreMark performance / validation (guest iter/s) | CoreMark/MHz | Board core clock | Quartus core Fmax | Estimated CoreMark at Fmax |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Sv32 baseline: RV32IMAC, 8 KiB each L1I/L1D, 256 KiB unified L2, DDR3 | 42.237 (1 iteration), 42.321 (3); validation 42.252 (1) | 0.622 | 68 MHz | 74.93 MHz | 46.63 |
+| Out-of-order ALU issue and native line fetch: ROB renaming, TAGE prediction, 16-byte L1I fetch, same caches | 60.021 (1 iteration), 60.173 (3); validation 59.792 (1) | 0.885 | 55 MHz | 59.16 MHz | 52.35 |
+| Timing pass: registered fetch/predictor controls and shorter issue/writeback paths | 59.789 (1 iteration), 59.931 (3); validation 59.599 (1) | 0.881 | 75 MHz | 75.79 MHz | 66.80 |
+
+CoreMark/MHz divides the three-iteration performance rate by the simulator's
+68 MHz core clock. Estimated CoreMark at Fmax scales that rate per MHz
+(before rounding) by the Quartus core Fmax, not the configured board clock.
+It assumes the same throughput per core cycle. All runs matched reference
+CRCs but were shorter than the 10-second minimum, so the results are
+preliminary, not reportable scores or measurements from the board.
+
+### Quartus results
+
+| Design | Core clock | Worst-corner core Fmax | Worst setup slack | Worst hold slack | ALMs | Registers | M10K blocks | DSP blocks |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Sv32 baseline | 68 MHz | 74.93 MHz | 1.359 ns (core clock) | 0.070 ns (JTAG) | 12,077 / 41,910 (29%) | 19,051 | 383 / 553 (69%) | 6 / 112 (5%) |
+| Out-of-order ALU issue and native line fetch | 55 MHz | 59.16 MHz | 1.278 ns (core clock) | 0.076 ns (HPS DDR3 write clock) | 22,407 / 41,910 (53%) | 30,101 | 396 / 553 (72%) | 6 / 112 (5%) |
+| Timing pass | 75 MHz | 75.79 MHz | 0.139 ns | 0.076 ns | 23,300 / 41,910 (56%) | 32,810 | 384 / 553 (69%) | 6 / 112 (5%) |
+
+Fmax is the core clock's worst-corner (slow 1100 mV, 100 C) value; slacks are
+the worst over all corners and constrained clocks. The timing report's extra
+HPS SDRAM `HPS_DDR3_DQ` path listings show negative slack in every build; they
+come from the hard memory interface's own report scripts and are not part of
+the constrained-clock summary above.
+
 ## Repository layout
 
 ```
@@ -182,38 +211,12 @@ reportable score, verify that both full runs meet the 10-second guest minimum
 and validate their CRCs. Keep each run below 85 guest seconds so the 32-bit
 tick interval does not overflow.
 
-#### CoreMark results by design
-
-| Design hash | Design features | CoreMark results | CoreMark/MHz |
-| --- | --- | --- | --- |
-| `41831fca8d69` | 68 MHz RV32IMAC with Sv32; 8 KiB each L1I/L1D, 256 KiB unified L2, DDR3 | Performance: 42.237 guest iter/s (1 iteration), 42.321 (3 iterations). Validation: 42.252 guest iter/s (1 iteration). Both seed sets matched reference CRCs; no reportable score. | 0.62 (preliminary) |
-| `1dfd0881cfca` | 55 MHz on the board; core `348503692692` adds ROB renaming, out-of-order ALU issue, TAGE prediction and native 16-byte L1I line fetch; same caches | Performance: 60.021 guest iter/s (1 iteration), 60.173 (3 iterations). Validation: 59.792 guest iter/s (1 iteration). Both seed sets matched reference CRCs; no reportable score. | 0.88 (preliminary) |
-
-CoreMark/MHz divides the performance run's guest iterations per second by the
-core clock frequency in MHz. `soc_sim` always runs the core at 68 MHz (DDR3 at
-100 MHz), so it is computed against 68 MHz even for designs built for a lower
-board clock.
-
-Timing and resources for the same designs come from a full Quartus Prime Lite
-25.1 compile (`quartus_sh --flow compile`) of a clean checkout at that hash.
-Fmax is the core clock's worst-corner (slow 1100 mV, 100 C) value; slacks are
-the worst over all corners and constrained clocks.
-
-| Design hash | Core clock | Core Fmax | Worst setup slack | Worst hold slack | ALMs | Registers | M10K blocks | DSP blocks |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `41831fca8d69` | 68 MHz | 74.93 MHz | 1.359 ns (core clock) | 0.070 ns (JTAG) | 12,077 / 41,910 (29%) | 19,051 | 383 / 553 (69%) | 6 / 112 (5%) |
-| `1dfd0881cfca` | 55 MHz | 59.16 MHz | 1.278 ns (core clock) | 0.076 ns (HPS DDR3 write clock) | 22,407 / 41,910 (53%) | 30,101 | 396 / 553 (72%) | 6 / 112 (5%) |
-
-The timing report's extra HPS SDRAM `HPS_DDR3_DQ` path listings show negative
-slack in every build; they come from the hard memory interface's own report
-scripts and are not part of the constrained-clock summary above.
-
 The baseline used the RTL in SoC commit `41831fca8d69` (core `378a74690b76`).
 The simulator was built before the RTL was committed; its executable SHA-256 is
 `f689bc37487431f9c6dd921b6fb91e421ac24eb9588b13c708f97f608076e4b6`.
 The workload ran bare-metal in M-mode (Sv32 inactive) from DDR3, using xPack
 GCC 15.2.0 with `-O2 -march=rv32imc_zicsr -mabi=ilp32` and one context.
-For future rows, record the SoC Git revision and note any benchmark
+For future rows, describe the design changes and note any benchmark
 configuration changes.
 
 ### SD boot image format
@@ -312,7 +315,7 @@ Use the tests in `third_party/sv-riscv` for standalone CPU verification. The SoC
 
 | Clock | Source | Frequency | Logic |
 | -- | -- | -- | -- |
-| `clk` | `core_pll` from `FPGA_CLK1_50` | 55 MHz (`CORE_CLK_FREQ`) | CPU, caches, on-chip RAM, bus, CLINT, PLIC, LEDs, keys |
+| `clk` | `core_pll` from `FPGA_CLK1_50` | 75 MHz (`CORE_CLK_FREQ`) | CPU, caches, on-chip RAM, bus, CLINT, PLIC, LEDs, keys |
 | `periph_clk` | `FPGA_CLK2_50` | 50 MHz | UART, shield SPI (display, SD card), `mtime` timebase |
 | `DDR3_CLK` | Qsys PLL from `FPGA_CLK1_50` | 100 MHz | DDR3 Avalon port |
 
@@ -353,19 +356,19 @@ The caches (`hw/rtl/mem/cache/`) use M10K block RAM and 16-byte lines:
 | L1D | 8 KB | direct-mapped, write-back, write-allocate, byte writes |
 | L2 | 256 KB | unified, 4-way, pseudo-LRU, write-back |
 
-`cache_hier` connects the L1s to the L2, and the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 100 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8–16x range. See [CoreMark results by design](#coremark-results-by-design) for per-design resource use and timing.
+`cache_hier` connects the L1s to the L2, and the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 100 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8–16x range. See [Performance](#performance) for per-design CoreMark, resource and timing results.
 
 Load latency in core cycles, from the cycle the CPU presents the request to the cycle its Ack is visible, read from the cache state machines (each level spends one cycle reading its RAMs and one comparing tags):
 
-| Case | Cycles | At 55 MHz |
+| Case | Cycles | At 75 MHz |
 | -- | -- | -- |
-| L1 hit (best case) | 2 | 36 ns |
-| L1 miss, L2 hit | 5 | 91 ns |
-| L1 miss with a dirty L1D victim, L2 hit | 8 | 145 ns |
-| L2 miss (estimate: DDR3 clock crossing both ways plus the HPS controller's read latency) | 22–32 | 400–580 ns |
-| L2 miss with a dirty L2 victim | add 4–6 | add 73–109 ns |
-| UART or SD card register read through `wb_cdc` | 8–11 | 145–200 ns |
-| UART or SD card register write (posted) | 2 | 36 ns |
+| L1 hit (best case) | 2 | 27 ns |
+| L1 miss, L2 hit | 5 | 67 ns |
+| L1 miss with a dirty L1D victim, L2 hit | 8 | 107 ns |
+| L2 miss (estimate: DDR3 clock crossing both ways plus the HPS controller's read latency) | 22–32 | 293–427 ns |
+| L2 miss with a dirty L2 victim | add 4–6 | add 53–80 ns |
+| UART or SD card register read through `wb_cdc` | 8–11 | 107–147 ns |
+| UART or SD card register write (posted) | 2 | 27 ns |
 
 The L1s accept one request every two cycles, so back-to-back hits cost 2 cycles each. With typical hit rates (about 95% in the 8 KB L1s and 90% of L1 misses hitting in the L2) the average access is about 2 + 0.05 × (3 + 0.1 × 25) ≈ 2.3 cycles. The `dv/ddr3` random-traffic tests, which use a small simulated DDR3 latency, average 3.0 to 5.9 cycles per access because their random addresses miss far more often than real code. In simulation each DDR3 miss takes about 300 core cycles, because the DDR3 model is slow; this only affects simulation time.
 
@@ -419,7 +422,7 @@ MMU Linux boots to a userspace echo terminal in the Verilator simulator; it has 
 
 `sw/linux/de10nano.dts` describes the platform: `riscv,clint0`, `sifive,plic-1.0.0` with M- and S-mode contexts (`interrupts-extended = <&cpu_intc 11 &cpu_intc 9>`, `riscv,ndev = <7>`), the `ns16550a` UART and 64 MiB of DDR3; the timebase is 50 MHz.
 
-To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work directory (outside OneDrive on Windows, for example `C:\tmp\rvlinux`) and run `util/build_linux.sh <work-dir>` from the repository root in a Linux or MSYS2 shell with `riscv-none-elf-gcc`, `ld.lld`, `make`, `gcc`, `bison`, `flex`, `bc`, `perl` and `cpio`. The bare-metal GNU linker cannot link the vDSO or the position-independent OpenSBI, so both use `ld.lld`; under MSYS2 the script also wraps the native Windows tools so Kbuild can parse their output. A full build takes about 15 minutes there. Outputs go to `build/linux/out`, including `linux-ddr.bin` (OpenSBI at offset 0, the kernel at 4 MiB). `python dv/verilator/check_linux.py` boots that image with `soc_sim` and checks the echo: the prompt appears after about 30–40 minutes of wall-clock time (about 2.3 s of guest time), and a typed line is echoed within seconds. On the board at 55 MHz the same boot should reach the prompt in a few seconds once the images are loaded from SD.
+To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work directory (outside OneDrive on Windows, for example `C:\tmp\rvlinux`) and run `util/build_linux.sh <work-dir>` from the repository root in a Linux or MSYS2 shell with `riscv-none-elf-gcc`, `ld.lld`, `make`, `gcc`, `bison`, `flex`, `bc`, `perl` and `cpio`. The bare-metal GNU linker cannot link the vDSO or the position-independent OpenSBI, so both use `ld.lld`; under MSYS2 the script also wraps the native Windows tools so Kbuild can parse their output. A full build takes about 15 minutes there. Outputs go to `build/linux/out`, including `linux-ddr.bin` (OpenSBI at offset 0, the kernel at 4 MiB). `python dv/verilator/check_linux.py` boots that image with `soc_sim` and checks the echo: the prompt appears after about 30–40 minutes of wall-clock time (about 2.3 s of guest time), and a typed line is echoed within seconds. On the board at 75 MHz the same boot should reach the prompt in a few seconds once the images are loaded from SD.
 
 Next steps are an SD boot path (U-Boot SPL loading `fw_jump.bin` and the kernel), BusyBox with a Linux C library, two userspace processes with distinct mappings, and then the SD block driver, display and input for Doom. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Other platform gaps:
 - SD data CRC16 is captured but not checked.
