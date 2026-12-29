@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from make_sd_boot_image import FIRST_PARTITION, IMAGE_OFFSET, SECTOR_SIZE
+from tool_env import setup_tool_path
 
 
 def build_image(output, files, *, mib=64, no_raw=False):
@@ -59,4 +60,5 @@ def main():
 
 
 if __name__ == "__main__":
+    setup_tool_path()
     main()

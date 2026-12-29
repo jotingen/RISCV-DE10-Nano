@@ -3,6 +3,8 @@
 import argparse
 from pathlib import Path
 
+from tool_env import setup_tool_path
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -30,4 +32,5 @@ def main():
 
 
 if __name__ == "__main__":
+    setup_tool_path()
     main()

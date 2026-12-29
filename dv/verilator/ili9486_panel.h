@@ -136,4 +136,15 @@ public:
             out[i] = (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
         }
     }
+
+    // 64-bit FNV-1a hash of the visible image, for comparing runs.
+    uint64_t image_hash() const {
+        static std::array<uint32_t, width * height> pixels;
+        render(pixels.data());
+        uint64_t hash = 0xcbf29ce484222325ull;
+        for (const uint32_t pixel : pixels)
+            for (unsigned shift = 0; shift < 24; shift += 8)
+                hash = (hash ^ ((pixel >> shift) & 0xff)) * 0x100000001b3ull;
+        return hash;
+    }
 };

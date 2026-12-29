@@ -87,9 +87,13 @@ On Windows, install Verilator from the repository root with `python -m pip insta
 
 ### Run firmware with a UART console (Verilator)
 
-Put GNU Make and a native GCC/Clang C++17 compiler on `PATH` (MinGW-w64 GCC
-on Windows, not the RISC-V cross-compiler). The Windows VS Code tasks include
-the GCC bundled with Questa 25.1 as a fallback and use Git's Unix utilities.
+Install GNU Make and a native GCC/Clang C++17 compiler (MinGW-w64 GCC on
+Windows, not the RISC-V cross-compiler). The Python scripts call
+`util/tool_env.py` at startup, which puts Git's `usr\bin`, the xPack build
+tools, the Questa-bundled GCC, xPack MinGW/RISC-V GCC and the local U-Boot
+tools on `PATH` in the required order when they are installed in their
+standard locations, so no manual `PATH` setup is needed. Run
+`python util/tool_env.py` to list the directories it found.
 In addition to the firmware build
 tools, the simulator needs the Quartus simulation libraries. If Quartus isn't
 on `PATH`, pass `--sim-lib` with the path to Quartus's `eda\sim_lib` directory.
@@ -101,9 +105,21 @@ python util\build_soc_sim.py
 python util\run_soc_sim.py C:\path\to\program.bin
 ```
 
-The boot ROM returns one word per fetch. DDR3 instruction fetches also return
-the 16-byte line already read by L1I, which the core consumes natively
-(`FETCH_LINES=1`); the data cache and DDR3 interfaces are unchanged.
+The boot ROM returns one word per fetch. DDR3 instruction fetches hit the
+core's own L1I, which returns whole 16-byte lines that the core consumes
+natively (`FETCH_LINES=1`). Cacheable DDR3 loads may issue early, ahead of the
+ROB head, into the pipelined L1D. The core's
+post-commit store buffer (4 entries) covers the cacheable DDR3 window
+`0x10000000`-`0x13FFFFFF`; MMIO stays outside it, and MMIO accesses wait for
+the buffer to drain.
+
+To compare configurations, build additional simulators in separate directories
+with extra Verilog defines, and select one with the launcher's `--simulator`:
+
+```powershell
+python util\build_soc_sim.py --out build\soc-sim-nosb -D DE10_STORE_BUFFER_BYTES=0
+python util\run_soc_sim.py program.bin --simulator build\soc-sim-nosb\soc_sim.exe
+```
 
 The binary must start at DDR3 address `0x10000000` and be no larger than 8 MiB
 so it does not overwrite `boot.scr`. The launcher needs U-Boot's `mkimage` and
@@ -119,6 +135,15 @@ different program, resume there and load from the new SD image. A change to the
 simulator, SPL, or the card's pre-FAT contents bypasses the old checkpoint.
 Use `--cold-boot` to run the full boot chain without the cache. On a resumed
 run, `--cycles` counts from the checkpoint.
+
+To skip SD boot entirely, use `--preloaded`. The simulator copies the raw
+binary into DDR3 at `0x10000000`; a small on-chip boot program jumps there.
+This mode does not require `mkimage`, mtools, or a checkpoint. Run `make sw`
+to build the default boot program, or pass `--boot-rom` to use a custom one.
+
+```powershell
+python util\run_soc_sim.py build\sw\tests\ddr3\10_uart_echo.bin --preloaded
+```
 
 On Windows, the launcher opens a window that shows what the shield's
 Waveshare 3.5" TFT would show. Pass `--nodisplay` to run headless. When

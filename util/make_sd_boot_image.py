@@ -5,6 +5,8 @@ from pathlib import Path
 import struct
 import zlib
 
+from tool_env import setup_tool_path
+
 SECTOR_SIZE = 512
 IMAGE_OFFSET = 0x100 * SECTOR_SIZE
 FIRST_PARTITION = 0x4000 * SECTOR_SIZE
@@ -50,4 +52,5 @@ def main():
 
 
 if __name__ == "__main__":
+    setup_tool_path()
     main()

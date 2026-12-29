@@ -8,8 +8,29 @@ import subprocess
 import sys
 
 from prepare_verilator_models import LIBRARIES, find_libraries, prepare
+from tool_env import setup_tool_path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def commit(path):
+    """Return the checkout's commit, marked -dirty for uncommitted tracked changes."""
+    try:
+        head = subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True).strip()
+        dirty = subprocess.check_output(["git", "-C", str(path), "status", "--porcelain",
+                                         "--untracked-files=no", "--ignore-submodules=dirty"], text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+    return head + ("-dirty" if dirty.strip() else "")
+
+
+def write_build_info(out):
+    """Record source revisions for profile metadata, rewriting only on change."""
+    header = out / "soc_build_info.h"
+    text = (f'#define SOC_COMMIT "{commit(ROOT)}"\n'
+            f'#define SV_RISCV_COMMIT "{commit(ROOT / "third_party" / "sv-riscv")}"\n')
+    if not header.is_file() or header.read_text() != text:
+        header.write_text(text)
 
 
 def main():
@@ -18,6 +39,10 @@ def main():
     parser.add_argument("--sim-lib", help="Directory holding Intel simulation libraries")
     parser.add_argument("--cxx", default=os.getenv("CXX", "g++"), help="Host GCC/Clang C++ compiler")
     parser.add_argument("--jobs", "-j", type=int, default=min(os.cpu_count() or 1, 8))
+    parser.add_argument("--define", "-D", action="append", default=[], metavar="NAME[=VALUE]",
+                        help="extra Verilog define, e.g. DE10_STORE_BUFFER_BYTES=0")
+    parser.add_argument("--out", type=Path, default=ROOT / "build" / "soc-sim",
+                        help="build directory (default build/soc-sim); use one per configuration")
     args = parser.parse_args()
     env = os.environ.copy()
     exe = ".exe" if os.name == "nt" else ""
@@ -34,7 +59,7 @@ def main():
         parser.error("--jobs must be positive")
 
     build = ROOT / "build"
-    out = build / "soc-sim"
+    out = args.out.resolve()
     try:
         if args.sim_lib or not all((build / lib / model).is_file() for lib, model in
                                    (("altera_mf", "dcfifo.v"), ("220model", "lpm_add_sub.v"))):
@@ -44,13 +69,14 @@ def main():
         subprocess.run([
             verilator, "--cc", "--exe", "--savable", "--no-timing", "--no-std-package", "-Wno-fatal",
             "--Mdir", str(out), "--top-module", "top",
-            "-o", "soc_sim" + exe, "+define+SIM+SOC_RUNNER",
+            "-o", "soc_sim" + exe, "+define+SIM+SOC_RUNNER", *(f"+define+{d}" for d in args.define),
             "-CFLAGS", "-DVL_TIME_CONTEXT",
             *(["-LDFLAGS", "-lpsapi -lgdi32"] if exe else []),
-            "-Ibuild/220model", "-Ibuild/altera_mf",
+            "-Ibuild/220model", "-Ibuild/altera_mf", "-Idv/verilator",
             "-f", "hw/boards/de10nano/de10nano.f", "hw/lint/verilator.vlt",
             "dv/verilator/sim_boot_ram.sv", (ROOT / "dv" / "verilator" / "soc_runner.cpp").as_posix(),
         ], cwd=ROOT, env=env, check=True)
+        write_build_info(out)
         # The Windows Verilator wheel records the MSVC path of its build host.
         # Override it with the user's native compiler and use GNU make rules.
         compiler = Path(cxx).resolve().as_posix()
@@ -71,4 +97,5 @@ def main():
 
 
 if __name__ == "__main__":
+    setup_tool_path()
     main()

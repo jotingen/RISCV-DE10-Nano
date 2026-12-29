@@ -26,6 +26,8 @@ import threading
 import time
 from pathlib import Path
 
+from tool_env import setup_tool_path
+
 ROOT = Path(__file__).resolve().parent.parent
 SVUNIT_BASE = ROOT / "third_party" / "svunit" / "svunit_base"
 BUILD = ROOT / "build"
@@ -230,4 +232,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    setup_tool_path()
     sys.exit(main())

@@ -8,6 +8,8 @@ import shutil
 import subprocess
 from time import perf_counter
 
+from tool_env import setup_tool_path
+
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "https://github.com/eembc/coremark.git"
@@ -136,4 +138,5 @@ def main():
 
 
 if __name__ == "__main__":
+    setup_tool_path()
     main()

@@ -4,6 +4,8 @@ from pathlib import Path
 import re
 import shutil
 
+from tool_env import setup_tool_path
+
 
 LIBRARIES = ("altera_mf", "220model")
 TOKENS = re.compile(
@@ -109,4 +111,5 @@ def main():
 
 
 if __name__ == "__main__":
+    setup_tool_path()
     main()
