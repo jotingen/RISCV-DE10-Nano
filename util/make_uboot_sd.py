@@ -7,8 +7,22 @@ import struct
 import subprocess
 import tempfile
 
-from make_sd_boot_image import FIRST_PARTITION, IMAGE_OFFSET, SECTOR_SIZE
+from make_sd_boot_image import DDR_BASE, FIRST_PARTITION, IMAGE_OFFSET, SECTOR_SIZE
 from tool_env import setup_tool_path
+
+
+UBOOT_STAGE = Path(__file__).resolve().parents[1] / "sw" / "uboot" / "de10nano-uboot.img"
+BOOT_SCRIPT_ADDR = 0x10800000  # CONFIG_SYS_LOAD_ADDR in de10nano_defconfig
+PROGRAM_NAME = "program.bin"
+
+
+def write_program_boot_script(script):
+    command = script.with_suffix(".cmd")
+    addr = f"{DDR_BASE:#x}"
+    command.write_bytes(f"if fatload mmc 0:1 {addr} {PROGRAM_NAME}; then go {addr}; fi\n".encode("ascii"))
+    subprocess.run(["mkimage", "-A", "riscv", "-O", "u-boot", "-T", "script", "-C", "none",
+                    "-n", "DE10 bare-metal program", "-d", command.name, script.name],
+                   cwd=script.parent, stdout=subprocess.DEVNULL, check=True)
 
 
 def build_image(output, files, *, mib=64, no_raw=False):
@@ -17,7 +31,7 @@ def build_image(output, files, *, mib=64, no_raw=False):
     if not 65525 <= sectors <= 0xFFFFFFFF - FIRST_PARTITION // SECTOR_SIZE:
         raise ValueError("image size must leave room for FAT32 and fit in an MBR")
 
-    stage = Path(__file__).resolve().parents[1] / "sw" / "uboot" / "de10nano-uboot.img"
+    stage = UBOOT_STAGE
     fat_stage = stage.with_name("u-boot.img")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:

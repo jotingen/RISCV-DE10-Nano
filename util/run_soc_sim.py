@@ -10,11 +10,10 @@ import sys
 import tempfile
 
 from make_sd_boot_image import DDR_BASE, DDR_END, FIRST_PARTITION
-from make_uboot_sd import build_image
+from make_uboot_sd import BOOT_SCRIPT_ADDR, PROGRAM_NAME, build_image, write_program_boot_script
 from tool_env import setup_tool_path
 
 ROOT = Path(__file__).resolve().parents[1]
-BOOT_SCRIPT_ADDR = 0x10800000  # CONFIG_SYS_LOAD_ADDR in de10nano_defconfig
 PRELOAD_ROM = ROOT / "build" / "sw" / "bootloader" / "bootloader_preloaded.bin"
 
 
@@ -85,15 +84,10 @@ def main():
 
         with tempfile.TemporaryDirectory(prefix="de10-sim-", dir=simulator.parent) as directory:
             work = Path(directory)
-            payload = work / "program.bin"
+            payload = work / PROGRAM_NAME
             shutil.copyfile(args.program, payload)
             script = work / "boot.scr"
-            command = script.with_suffix(".cmd")
-            addr = f"{DDR_BASE:#x}"
-            command.write_bytes(f"if fatload mmc 0:1 {addr} {payload.name}; then go {addr}; fi\n".encode("ascii"))
-            subprocess.run(["mkimage", "-A", "riscv", "-O", "u-boot", "-T", "script", "-C", "none",
-                            "-n", "DE10 bare-metal program", "-d", command.name, script.name],
-                           cwd=work, stdout=subprocess.DEVNULL, check=True)
+            write_program_boot_script(script)
             card = work / "card.img"
             build_image(card, [script, payload])
 
