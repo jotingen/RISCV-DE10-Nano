@@ -53,8 +53,8 @@ module framebuffer (
   assign write_access = bus_req.Cyc && bus_req.Stb && bus_req.We && !bus_rsp.Stall;
   always_comb begin
     bus_rsp = response;
-    bus_rsp.Stall = raw_active && bus_req.We &&
-                    (bus_req.Adr[31:2] == 1 || bus_req.Adr[31:2] == 2);
+    // Any write waits out a raw transfer; no address decode keeps Stall off the bus path.
+    bus_rsp.Stall = raw_active && bus_req.We;
   end
   assign last_pixel = x == x_last && y == y_last;
   assign x_offset = xrgb ? {15'b0, x, 2'b0} : {16'b0, x, 1'b0};
@@ -154,6 +154,9 @@ module framebuffer (
       response.Tgc <= bus_req.Tgc;
     end
 
+    // Follows stride a cycle later, keeping the multiply off the bus write path.
+    final_row_offset <= 25'(stride * 319);
+
     case (state)
       IDLE: if (write_access && !req_err) begin
         case (bus_req.Adr[31:2])
@@ -170,10 +173,7 @@ module framebuffer (
             state <= RAW;
           end
           'h4: base <= wdata;
-          'h5: begin
-            stride <= wdata[15:0];
-            final_row_offset <= 25'(wdata[15:0] * 319);
-          end
+          'h5: stride <= wdata[15:0];
           'h6: xrgb <= wdata[0];
           'h7: xy <= wdata;
           'h8: wh <= wdata;

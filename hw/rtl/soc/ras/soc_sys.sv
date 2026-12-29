@@ -27,7 +27,7 @@ module soc_sys (
 );
   wishbone_pkg::bus_req_t native_req, clint_req, plic_req, hart_reri_req, soc_reri_req;
   wishbone_pkg::bus_rsp_t clint_rsp, plic_rsp, hart_reri_rsp, soc_reri_rsp, native_rsp;
-  riscv_pkg::ras_error_t soc_ras_error;
+  riscv_pkg::ras_error_t soc_ras_error, hart_ras_error_q;
   logic hart_low, hart_high, hart_platform, soc_low, soc_high, soc_platform;
 
   always_comb begin
@@ -53,6 +53,13 @@ module soc_sys (
 
     soc_ras_error = riscv_pkg::ras_merge(
       riscv_pkg::ras_merge(uart_ras_error, ddr3_ras_error), sdcard_ras_error);
+  end
+
+  // The hart error comes combinationally from deep in the core (bus stall to
+  // LSU error merge); register it so that path ends before the RERI bank.
+  always_ff @(posedge clk) begin
+    if (rst) hart_ras_error_q <= '0;
+    else hart_ras_error_q <= hart_ras_error;
   end
 
   riscv_clint clint (
@@ -85,7 +92,7 @@ module soc_sys (
     .reset(rst),
     .bus_req(hart_reri_req),
     .bus_rsp(hart_reri_rsp),
-    .ras_error(hart_ras_error),
+    .ras_error(hart_ras_error_q),
     .mtime(mtime),
     .ras_signal_low(hart_low),
     .ras_signal_high(hart_high),

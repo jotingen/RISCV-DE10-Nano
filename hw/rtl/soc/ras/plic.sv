@@ -34,6 +34,7 @@ module plic #(
   logic [NSRC:1] enable [NCTX];
   logic [31:0] best_id [NCTX];
   logic [PRIO_BITS-1:0] best_prio;
+  logic [NCTX-1:0] irq_next;
   logic [NSRC:1] pending, claimed, claim_mask, complete_mask;
   logic [25:0] offset;
   logic [31:0] read_data, id_written;
@@ -70,7 +71,7 @@ module plic #(
           best_prio = prio[i];
         end
       end
-      irq[c] = best_id[c] != 0 && best_prio > threshold[c];
+      irq_next[c] = best_id[c] != 0 && best_prio > threshold[c];
 
       if (offset == ENABLE + 26'(c * 'h80)) read_data = 32'({enable[c], 1'b0});
       if (offset == THRESHOLD + 26'(c * 'h1000)) read_data = 32'(threshold[c]);
@@ -94,8 +95,12 @@ module plic #(
       pending <= '0;
       claimed <= '0;
       bus_rsp <= '0;
+      irq <= '0;
     end else begin
       bus_rsp <= '0;
+      // Registered so the priority compare does not reach the core's interrupt
+      // and dispatch logic in the same cycle.
+      irq <= irq_next;
       if (access) begin
         bus_rsp.Ack <= 1'b1;
         bus_rsp.Data <= read_data;
