@@ -7,9 +7,25 @@ QUARTUS_DIR := hw/boards/$(BOARD)/quartus
 .PHONY: all
 all: sw test
 
-.PHONY: sw
+# The Quartus boot RAM uses a generated MIF. Select the diagnostic explicitly;
+# normal builds always restore the SD-boot SPL.
+BOOT_ROM ?= spl
+
+.PHONY: sw fpga-rom
 sw:
 	$(MAKE) -C sw
+	$(MAKE) fpga-rom
+
+fpga-rom:
+	mkdir -p build/sw
+ifeq ($(BOOT_ROM),spl)
+	cp sw/uboot/de10nano-spl.32.mif build/sw/boot-rom.32.mif
+else ifeq ($(BOOT_ROM),bringup)
+	$(MAKE) -C sw/tests/onchip bringup
+	$(PYTHON) util/bin_to_mif.py build/sw/bringup/bringup.bin build/sw/boot-rom.32.mif --offset 0x200 --words 16384
+else
+	$(error BOOT_ROM must be spl or bringup)
+endif
 
 .PHONY: uart-echo-sd
 uart-echo-sd: sw
@@ -64,7 +80,7 @@ rvfimon:
 
 # Full Quartus compile of the selected board project.
 .PHONY: fpga
-fpga: sw
+fpga: fpga-rom
 	cd $(QUARTUS_DIR) && quartus_sh --flow compile DE10Nano -c DE10Nano
 
 .PHONY: clean

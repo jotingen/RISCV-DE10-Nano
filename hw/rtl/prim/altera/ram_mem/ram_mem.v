@@ -104,7 +104,7 @@ module ram_mem (
 				.rden_b (1'b1));
 	defparam
 `ifdef DE10_SD_BOOT
-		altsyncram_component.init_file = "../../../../sw/uboot/de10nano-spl.32.mif",
+		altsyncram_component.init_file = "../../../../build/sw/boot-rom.32.mif",
 `endif
 		altsyncram_component.address_reg_b = "CLOCK0",
 		altsyncram_component.byteena_reg_b = "CLOCK0",
