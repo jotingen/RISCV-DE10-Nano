@@ -29,13 +29,16 @@
 `include "third_party/sv-riscv/rtl/riscv_sv32_walk.sv"
 `include "third_party/sv-riscv/rtl/riscv_reri.sv"
 `include "third_party/sv-riscv/rtl/riscv_clint.sv"
+`include "third_party/sv-riscv/rtl/riscv_cache_ram.sv"
+`include "third_party/sv-riscv/rtl/riscv_l1_cache.sv"
+`include "third_party/sv-riscv/rtl/riscv_bus_split.sv"
+`include "third_party/sv-riscv/rtl/riscv_cache.sv"
 `include "hw/boards/de10nano/rtl/de10_cpu.sv"
              
              
 `include "hw/boards/de10nano/rtl/ddr3/ddr3.sv"
 `include "hw/boards/de10nano/rtl/ddr3/ddr3_cntl.sv"
 `include "hw/rtl/mem/cache/cache_ram.sv"
-`include "hw/rtl/mem/cache/l1_cache.sv"
 `include "hw/rtl/mem/cache/l2_cache.sv"
 `include "hw/rtl/mem/cache/cache_hier.sv"
 `include "hw/rtl/prim/altera/ddr3_fifo/ddr3_fifo.v"

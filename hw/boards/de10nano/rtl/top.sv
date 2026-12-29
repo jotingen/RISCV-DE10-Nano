@@ -314,7 +314,6 @@ wishbone_pkg::bus_rsp_t mem_mmc_inst;
 
 wishbone_pkg::bus_req_t mmc_ddr3_inst;
 wishbone_pkg::bus_rsp_t ddr3_mmc_inst;
-logic [127:0] ddr3_inst_line;
 
 wishbone_pkg::bus_req_t mmc_ddr3cntl_inst;
 
@@ -539,6 +538,16 @@ always_comb begin
                        mmc_riscv_data.Data[23:16], mmc_riscv_data.Data[31:24]};
 end
 
+// The core's L1s cache the DDR3 window and refill from the L2 (cache_hier)
+// over these line ports; framebuffer cleans pass through the core's L1D first.
+wishbone_pkg::dst_req_t cpu_line_inst_req, cpu_line_data_req;
+wishbone_pkg::dst_rsp_t cpu_line_inst_rsp, cpu_line_data_rsp;
+logic cpu_cache_flush_start, cpu_cache_flush_done;
+logic cpu_cache_clean_start, cpu_cache_clean_done;
+riscv_pkg::l1_events_t cpu_l1_events;
+logic framebuffer_clean_start, framebuffer_clean_done;
+logic [25:4] framebuffer_clean_first, framebuffer_clean_last;
+
 de10_cpu riscv (
   .clk(clk),
   .rst(rst),
@@ -549,11 +558,22 @@ de10_cpu riscv (
   .mtime(mtime),
   .ras_error(cpu_ras_error),
   .bus_inst_rsp(mmc_riscv_inst),
-  .bus_inst_line_valid(ddr3_mmc_inst.Ack),
-  .bus_inst_line_data(ddr3_inst_line),
+  .bus_inst_line_valid(1'b0),
+  .bus_inst_line_data('0),
   .bus_inst_req(riscv_mmc_inst),
   .bus_data_rsp(cpu_data_rsp),
   .bus_data_req(cpu_data_req),
+  .line_inst_req(cpu_line_inst_req),
+  .line_inst_rsp(cpu_line_inst_rsp),
+  .line_data_req(cpu_line_data_req),
+  .line_data_rsp(cpu_line_data_rsp),
+  .cache_flush_start(cpu_cache_flush_start),
+  .cache_flush_done(cpu_cache_flush_done),
+  .cache_clean_start(cpu_cache_clean_start),
+  .cache_clean_first({6'b000100, framebuffer_clean_first}),
+  .cache_clean_last({6'b000100, framebuffer_clean_last}),
+  .cache_clean_done(cpu_cache_clean_done),
+  .l1_events(cpu_l1_events),
   .rvfi_valid(cpu_rvfi_valid),
   .rvfi(cpu_rvfi)
 );
@@ -722,15 +742,26 @@ assign rvfi_csr_minstret_wdata = '0;
     .bus_data_flat_o                (mem_mmc_data)
   );
   
-  // DDR3 memory path: split L1 instruction/data caches and a unified L2 in
-  // M10K, in front of the DDR3 interface. The DDR3CNTL flush register flushes
-  // the whole hierarchy.
+  // DDR3 memory path: the core's L1 instruction/data caches refill from a
+  // unified L2 in M10K, in front of the DDR3 interface. The DDR3CNTL flush
+  // register flushes the whole hierarchy. The core never sends the DDR3 window
+  // to its uncached ports, so mmc_wb's DDR3 targets only answer with Err.
+  always_ff @(posedge clk) begin
+    ddr3_mmc_inst <= '0;
+    ddr3_mmc_data <= '0;
+    ddr3_mmc_inst.Ack <= mmc_ddr3_inst.Cyc && mmc_ddr3_inst.Stb;
+    ddr3_mmc_inst.Err <= mmc_ddr3_inst.Cyc && mmc_ddr3_inst.Stb;
+    ddr3_mmc_data.Ack <= mmc_ddr3_data.Cyc && mmc_ddr3_data.Stb;
+    ddr3_mmc_data.Err <= mmc_ddr3_data.Cyc && mmc_ddr3_data.Stb;
+    if (rst) begin
+      ddr3_mmc_inst <= '0;
+      ddr3_mmc_data <= '0;
+    end
+  end
   wishbone_pkg::dst_req_t cache_ddr3_req;
   wishbone_pkg::dst_rsp_t ddr3_cache_rsp;
   wishbone_pkg::dst_req_t framebuffer_req, shared_ddr3_req;
   wishbone_pkg::dst_rsp_t framebuffer_rsp, shared_ddr3_rsp;
-  logic framebuffer_clean_start, framebuffer_clean_done;
-  logic [25:4] framebuffer_clean_first, framebuffer_clean_last;
   logic                   ddr3_flush_start;
   logic                   ddr3_flush_done;
 
@@ -744,8 +775,6 @@ assign rvfi_csr_minstret_wdata = '0;
   );
 
   cache_hier #(
-    .L1I_LINES (512),   // 8KB
-    .L1D_LINES (512),   // 8KB
     .L2_SETS   (4096),  // 256KB, 4-way
     .L2_WAYS   (4)
   ) cache (
@@ -753,15 +782,18 @@ assign rvfi_csr_minstret_wdata = '0;
     .rst             (rst),
     .flush_start     (ddr3_flush_start),
     .flush_done      (ddr3_flush_done),
-    .bus_inst_flat_i (mmc_ddr3_inst),
     .clean_start     (framebuffer_clean_start),
     .clean_done      (framebuffer_clean_done),
     .clean_first     (framebuffer_clean_first),
     .clean_last      (framebuffer_clean_last),
-    .bus_inst_flat_o (ddr3_mmc_inst),
-    .inst_line_o     (ddr3_inst_line),
-    .bus_data_flat_i (mmc_ddr3_data),
-    .bus_data_flat_o (ddr3_mmc_data),
+    .l1_flush_start  (cpu_cache_flush_start),
+    .l1_flush_done   (cpu_cache_flush_done),
+    .l1_clean_start  (cpu_cache_clean_start),
+    .l1_clean_done   (cpu_cache_clean_done),
+    .line_inst_flat_i(cpu_line_inst_req),
+    .line_inst_flat_o(cpu_line_inst_rsp),
+    .line_data_flat_i(cpu_line_data_req),
+    .line_data_flat_o(cpu_line_data_rsp),
     .mem_flat_o      (cache_ddr3_req),
     .mem_flat_i      (ddr3_cache_rsp)
   );

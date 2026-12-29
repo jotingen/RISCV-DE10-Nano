@@ -23,4 +23,8 @@ third_party/sv-riscv/rtl/riscv_ptw.sv
 third_party/sv-riscv/rtl/riscv_sv32_walk.sv
 third_party/sv-riscv/rtl/riscv_reri.sv
 third_party/sv-riscv/rtl/riscv_clint.sv
+third_party/sv-riscv/rtl/riscv_cache_ram.sv
+third_party/sv-riscv/rtl/riscv_l1_cache.sv
+third_party/sv-riscv/rtl/riscv_bus_split.sv
+third_party/sv-riscv/rtl/riscv_cache.sv
 hw/boards/de10nano/rtl/de10_cpu.sv

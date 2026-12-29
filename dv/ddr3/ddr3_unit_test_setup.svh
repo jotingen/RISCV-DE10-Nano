@@ -226,7 +226,7 @@ end
 //===================================
 // This is the UUT that we're 
 // running the Unit Tests on:
-// flush register + L1I/L1D/L2 + DDR3 interface
+// flush register + sv-riscv L1I/L1D + L2 + DDR3 interface
 //===================================
 wishbone_pkg::bus_req_t bus_cntl_i = '0;
 wishbone_pkg::bus_rsp_t bus_cntl_o;
@@ -234,6 +234,25 @@ wishbone_pkg::dst_req_t cache_ddr3_req;
 wishbone_pkg::dst_rsp_t ddr3_cache_rsp;
 logic                   flush_start;
 logic                   flush_done;
+wishbone_pkg::bus_req_t unc_inst_req, unc_data_req;
+wishbone_pkg::bus_rsp_t unc_inst_rsp, unc_data_rsp;
+wishbone_pkg::dst_req_t line_inst_req, line_data_req;
+wishbone_pkg::dst_rsp_t line_inst_rsp, line_data_rsp;
+logic                   l1_flush_start, l1_flush_done;
+logic                   l1_clean_start, l1_clean_done;
+logic                   l1_inst_line_valid;
+logic [127:0]           l1_inst_line_data;
+riscv_pkg::l1_events_t  l1_events;
+logic                   l1_busy;
+
+// Every test address is cached; the uncached ports answer Err.
+always_ff @(posedge clk)
+begin
+  unc_inst_rsp     <= '0;
+  unc_data_rsp     <= '0;
+  unc_inst_rsp.Err <= unc_inst_req.Cyc & unc_inst_req.Stb;
+  unc_data_rsp.Err <= unc_data_req.Cyc & unc_data_req.Stb;
+end
 
 ddr3_cntl my_cntl (
   .clk             (clk),
@@ -244,22 +263,63 @@ ddr3_cntl my_cntl (
   .bus_data_flat_o (bus_cntl_o)
 );
 
-cache_hier #(
+riscv_cache #(
+  .BASE      (32'h0000_0000),
+  .BYTES     (32'h0400_0000),
   .L1I_LINES (`TB_L1I_LINES),
-  .L1D_LINES (`TB_L1D_LINES),
+  .L1D_LINES (`TB_L1D_LINES)
+) my_l1 (
+  .clock               (clk),
+  .reset               (rst),
+  .fence_i             (1'b0),
+  .inst_req            (bus_inst_i),
+  .inst_rsp            (bus_inst_o),
+  .inst_line_valid     (l1_inst_line_valid),
+  .inst_line_data      (l1_inst_line_data),
+  .data_req            (bus_data_i),
+  .data_rsp            (bus_data_o),
+  .bus_inst_req        (unc_inst_req),
+  .bus_inst_rsp        (unc_inst_rsp),
+  .bus_inst_line_valid (1'b0),
+  .bus_inst_line_data  ('0),
+  .bus_data_req        (unc_data_req),
+  .bus_data_rsp        (unc_data_rsp),
+  .line_inst_req       (line_inst_req),
+  .line_inst_rsp       (line_inst_rsp),
+  .line_data_req       (line_data_req),
+  .line_data_rsp       (line_data_rsp),
+  .flush_start         (l1_flush_start),
+  .flush_done          (l1_flush_done),
+  .clean_start         (l1_clean_start),
+  .clean_first         ('0),
+  .clean_last          ('0),
+  .clean_done          (l1_clean_done),
+  .events              (l1_events),
+  .busy                (l1_busy)
+);
+
+cache_hier #(
   .L2_SETS   (`TB_L2_SETS),
   .L2_WAYS   (`TB_L2_WAYS)
 ) my_cache (
-  .clk             (clk),
-  .rst             (rst),
-  .flush_start     (flush_start),
-  .flush_done      (flush_done),
-  .bus_inst_flat_i (bus_inst_i),
-  .bus_inst_flat_o (bus_inst_o),
-  .bus_data_flat_i (bus_data_i),
-  .bus_data_flat_o (bus_data_o),
-  .mem_flat_o      (cache_ddr3_req),
-  .mem_flat_i      (ddr3_cache_rsp)
+  .clk              (clk),
+  .rst              (rst),
+  .flush_start      (flush_start),
+  .flush_done       (flush_done),
+  .clean_start      (1'b0),
+  .clean_first      ('0),
+  .clean_last       ('0),
+  .clean_done       (),
+  .l1_flush_start   (l1_flush_start),
+  .l1_flush_done    (l1_flush_done),
+  .l1_clean_start   (l1_clean_start),
+  .l1_clean_done    (l1_clean_done),
+  .line_inst_flat_i (line_inst_req),
+  .line_inst_flat_o (line_inst_rsp),
+  .line_data_flat_i (line_data_req),
+  .line_data_flat_o (line_data_rsp),
+  .mem_flat_o       (cache_ddr3_req),
+  .mem_flat_i       (ddr3_cache_rsp)
 );
 
 ddr3 my_ddr3(.*,
@@ -362,7 +422,7 @@ task test_program(int inst_op_count, int mem_op_count);
 
   //Keep the reset-time cache invalidation walk out of the measurement
   step();
-  while(my_cache.l2.state != my_cache.l2.S_IDLE)
+  while(my_cache.l2.state != my_cache.l2.S_IDLE || l1_busy)
     step();
 
   //Set test mem to dut mem

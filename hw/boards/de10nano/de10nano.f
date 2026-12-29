@@ -13,7 +13,6 @@ hw/rtl/prim/tick_cdc.sv
 hw/boards/de10nano/rtl/core_pll.sv
 hw/boards/de10nano/rtl/ddr3/ddr3.sv
 hw/rtl/mem/cache/cache_ram.sv
-hw/rtl/mem/cache/l1_cache.sv
 hw/rtl/mem/cache/l2_cache.sv
 hw/rtl/mem/cache/cache_hier.sv
 hw/boards/de10nano/rtl/ddr3/ddr3_cntl.sv

@@ -348,29 +348,29 @@ The shield's SD card slot shares its SPI bus. `hw/rtl/periph/sdcard/sdcard.sv` s
 
 DDR3 is reached through the HPS SDRAM controller's FPGA-to-SDRAM Avalon-MM port, behind a cache hierarchy and clock-crossing FIFOs. Requests follow the Avalon `waitrequest` handshake: each read or write is issued once and held until accepted, and reads complete on `readdatavalid`. Writing 1 to `DDR3CNTL` (`0xC500_0000`) writes back the caches and invalidates the L1s; the write is acknowledged once DDR3 is up to date, so code written through the data bus can then be fetched.
 
-The caches (`hw/rtl/mem/cache/`) use M10K block RAM and 16-byte lines:
+The caches use M10K block RAM and 16-byte lines. The L1s are part of the sv-riscv core (`riscv_cache`, enabled with `CACHE_BASE`, `CACHE_BYTES`, `L1I_LINES` and `L1D_LINES` in `de10_cpu.sv`) and cover DDR3 at `0x10000000`-`0x13FFFFFF`. The L2 is in `hw/rtl/mem/cache/`:
 
 | Cache | Size | Organization |
 | -- | -- | -- |
-| L1I | 8 KB | direct-mapped, read-only |
-| L1D | 8 KB | direct-mapped, write-back, write-allocate, byte writes |
+| L1I | 8 KB | in-core, direct-mapped, read-only, pipelined |
+| L1D | 8 KB | in-core, direct-mapped, write-back, write-allocate, byte writes, pipelined |
 | L2 | 256 KB | unified, 4-way, pseudo-LRU, write-back |
 
-`cache_hier` connects the L1s to the L2, and the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 100 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8–16x range. See [Performance](#performance) for per-design CoreMark, resource and timing results.
+The core's L1 line ports go to `cache_hier`, which holds the L2, sequences flushes and cleans (core L1s first, then the L2), and connects the L2 to `ddr3.sv`, which only converts line reads and writes into Avalon requests in the 100 MHz memory clock domain. The L2 is 16 times the combined L1 size, in the usual 8–16x range. See [Performance](#performance) for per-design CoreMark, resource and timing results.
 
-Load latency in core cycles, from the cycle the CPU presents the request to the cycle its Ack is visible, read from the cache state machines (each level spends one cycle reading its RAMs and one comparing tags):
+Load latency in core cycles, from the cycle the CPU presents the request to the cycle its Ack is visible. The L1 rows are from the Doom profile's latency histograms; the rest are read from the state machines:
 
 | Case | Cycles | At 75 MHz |
 | -- | -- | -- |
-| L1 hit (best case) | 2 | 27 ns |
-| L1 miss, L2 hit | 5 | 67 ns |
-| L1 miss with a dirty L1D victim, L2 hit | 8 | 107 ns |
+| L1 hit | 3 | 40 ns |
+| L1 miss, L2 hit | 5–8 | 67–107 ns |
+| L1 miss with a dirty L1D victim, L2 hit | 9–16 | 120–213 ns |
 | L2 miss (estimate: DDR3 clock crossing both ways plus the HPS controller's read latency) | 22–32 | 293–427 ns |
 | L2 miss with a dirty L2 victim | add 4–6 | add 53–80 ns |
 | UART or SD card register read through `wb_cdc` | 8–11 | 107–147 ns |
 | UART or SD card register write (posted) | 2 | 27 ns |
 
-The L1s accept one request every two cycles, so back-to-back hits cost 2 cycles each. With typical hit rates (about 95% in the 8 KB L1s and 90% of L1 misses hitting in the L2) the average access is about 2 + 0.05 × (3 + 0.1 × 25) ≈ 2.3 cycles. The `dv/ddr3` random-traffic tests, which use a small simulated DDR3 latency, average 3.0 to 5.9 cycles per access because their random addresses miss far more often than real code. In simulation each DDR3 miss takes about 300 core cycles, because the DDR3 model is slow; this only affects simulation time.
+The L1s are pipelined: they accept a new request every cycle while requests hit, return responses in order, and keep accepting requests behind a miss. The `dv/ddr3` random-traffic tests, which use a small simulated DDR3 latency, average 3.0 to 5.9 cycles per access because their random addresses miss far more often than real code. In simulation each DDR3 miss takes about 300 core cycles, because the DDR3 model is slow; this only affects simulation time.
 
 ## Error handling and interrupts
 
