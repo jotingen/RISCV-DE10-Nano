@@ -16,3 +16,6 @@
 [submodule "submodules/sv-riscv"]
 	path = third_party/sv-riscv
 	url = https://github.com/jotingen/sv-riscv.git
+[submodule "third_party/doomgeneric"]
+	path = third_party/doomgeneric
+	url = https://github.com/ozkl/doomgeneric.git

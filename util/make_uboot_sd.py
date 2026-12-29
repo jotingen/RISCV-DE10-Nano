@@ -39,14 +39,14 @@ def build_image(output, files, *, mib=64, no_raw=False):
         subprocess.run(["mformat", "-i", volume, "-F", "-T", str(sectors),
                         "-H", str(FIRST_PARTITION // SECTOR_SIZE), "::"], check=True)
         subprocess.run(["mcopy", "-i", volume, str(fat_stage), "::/u-boot.img"], check=True)
-        subprocess.run(["mcopy", "-i", volume, *map(str, files), "::/"], check=True)
+        subprocess.run(["mcopy", "-s", "-i", volume, *map(str, files), "::/"], check=True)
         image.replace(output)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
-    parser.add_argument("files", type=Path, nargs="+", help="files for the FAT partition")
+    parser.add_argument("files", type=Path, nargs="+", help="files and directories for the FAT partition")
     parser.add_argument("--mib", type=int, default=64, help="total image size in MiB")
     parser.add_argument("--no-raw", action="store_true",
                         help="only store u-boot.img on FAT, not also at raw sector 0x100")

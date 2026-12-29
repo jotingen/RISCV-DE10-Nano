@@ -299,8 +299,6 @@ pass it and the payload files to `python util\make_uboot_sd.py <card.img>
 8 MiB, the reusable U-Boot image at the raw boot sector, and `u-boot.img` on the
 FAT partition; `--no-raw` leaves out the raw copy. The echo example is a non-returning
 bare-metal application; it loads at `0x10000000` and takes ownership of DDR3.
-A bare-metal Doom port could use the same approach. An OS-hosted port can
-instead use a Linux executable and let the kernel map its memory.
 The port does not initialize the HPS DDR controller or bridge, or provide
 TFT, network, or SD write support.
 
@@ -321,6 +319,117 @@ The CPU starts at `0x200`. The firmware linker scripts place code there, and the
 ### Building firmware
 
 Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/) (`riscv-none-elf-`) or a `riscv32-unknown-elf-` toolchain, GNU `make`, and [SRecord](https://srecord.sourceforge.net/) `srec_cat`, and put them on `PATH`. Run `make sw` from the repository root (on Windows, with Git's `usr\bin` on `PATH` so the image pipelines use Git's shell). Output goes to `build/sw`. Each firmware directory picks its linker script from `sw/common/ld` through `LDSCRIPT`.
+
+### Bare-metal Doom
+
+The [DoomGeneric](https://github.com/ozkl/doomgeneric) submodule supplies the
+GPL-licensed engine, not the game data. Supply your own Doom-compatible IWAD
+up to 32 MiB, such as `freedoom1.wad` from [Freedoom v0.13.0](https://github.com/freedoom/freedoom/releases/tag/v0.13.0).
+WAD files are ignored by Git and are not needed to compile the engine.
+
+```powershell
+git submodule update --init third_party/doomgeneric
+make doom
+make doom-sd WAD=path/to/freedoom1.wad
+```
+
+`make doom` produces `build/sw/doom/doom.bin`. With `mkimage` and mtools on
+`PATH`, `make doom-sd` also produces `build/sw/doom/doom-sd.img`. Write that
+image to the SD card, or copy `sw/uboot/u-boot.img`, the generated `boot.scr`
+and `doom.bin`, and the IWAD as `doom/game.wad` to an existing MBR/FAT32 card.
+U-Boot loads the executable and IWAD into separate DDR3 regions, then jumps to
+the executable. Doom reads the IWAD from RAM without Linux or a FAT driver.
+
+For the simulator, preload both files to bypass the slow SPI card transfer:
+
+```powershell
+make doom-sim-image WAD=path/to/freedoom1.wad
+python util\run_soc_sim.py build\sw\doom\doom-ddr.bin --preloaded --boot-rom build\sw\doom\sim-boot.bin
+```
+
+The Doom simulator boot ROM advances to the built-in first demo after two
+title-screen frames when the IWAD contains `DEMO1`. It also enables Doom's
+single-tic mode, so each frame advances the game by exactly one tic regardless
+of simulation speed and runs are repeatable. SD boot keeps the normal
+title-screen delay and real-time pacing.
+
+The port centers the 320x200 image on the TFT. Use the UART terminal
+(115200 baud on the board): `W`/`S` to move, `A`/`D` to turn, `F` to fire,
+`E` or Space to use, `Q` or Esc for the menu, and Enter to select. Send
+lowercase letters; terminal key repeat extends a held key. Audio, saves, and
+persistent configuration are not supported.
+
+Rebuild the SoC simulator with `python util\build_soc_sim.py` to use the core
+profiler. To run Doom with the TFT window and save profiling data:
+
+```powershell
+python util\run_soc_sim.py build\sw\doom\doom-ddr.bin --preloaded --boot-rom build\sw\doom\sim-boot.bin --profile build\sw\doom\profile.json
+```
+
+The simulator updates the JSON path passed to `--profile` shortly after
+profiling starts, then about every five seconds of wall time and again on
+exit. Each snapshot replaces the previous one and contains cumulative
+counters. Ctrl+C, closing the window, a cycle limit or a simulator error
+writes a final snapshot; a forced kill leaves the last complete one in place.
+The report covers the whole run after reset, or starts at the checkpoint when
+using the launcher's cached SD boot. It includes cycles, retired instructions,
+IPC, the core testbench's dispatch,
+stall, fetch and branch counters, and a ready-ALU-operations histogram.
+
+The report also contains:
+
+- `meta`: SoC and sv-riscv commits (`-dirty` when uncommitted changes were
+  built), clock periods and core parameters, including `STORE_BUFFER_BASE`,
+  `STORE_BUFFER_BYTES`, `STORE_BUFFER_DEPTH`, `CACHE_BASE`, `CACHE_BYTES`,
+  `L1I_LINES` and `L1D_LINES`.
+- `stop_reason` (`normal_exit`, `timeout`, `user_stop` or `error`), `error`,
+  `final_pc`, `next_pc` and `uart_pending` (the unterminated UART line).
+- SoC counters: `L1D_*` and `L1I_*` hits, misses, fills, fill cycles, victim
+  writebacks and core stall cycles (`L1D_STALL`, `L1I_STALL`), from the core's
+  L1 perf events; `DBUS_OUT_*`, data requests outstanding at the core's L1D
+  port per cycle (0-2, 3+); `L2_*` lookups by requester (`I`, `D_RD`, `D_WR`), victim
+  writebacks, fill and writeback cycles; `ARB_*` DDR3 arbiter activity; `H_*`, one cause per cycle
+  for the ROB head (they sum to `cycles`), with `H_MEM_ISSUE` further split into
+  `H_MEM_ISSUE_*` (`EARLY` an early cacheable load or forward in flight, `PRE`
+  not yet in the memory queue, `START` queued and waiting to start, `SB_ORDER` waiting for buffered stores, `DRAIN` bus held by a
+  store-buffer drain, `SB_FULL` store buffer full, `COMPLETE` waiting for its
+  completion slot, `OTHER`); `MQ_*`, why the memory queue is not
+  ready; `SB_*` store-buffer accepts, drains, drain and full cycles, plus
+  `SB_OCC_*` and `MQ_OCC_*` per-cycle occupancy histograms (0-3, 4+);
+  `MEM_FORWARD` store-to-load forwards; and `B_*` branch kinds, mispredicts and refill cycles.
+- `mem`: requests at the core's data port, in front of its L1D, by class (`load`, `store`, `amo`, `ptw`) and
+  region (`ddr`, `rom`, `framebuffer`, `mmio`), with count, request-to-ack
+  cycles and a latency histogram (1, 2, 3-4, 5-8, 9-16, 17-32, 33-64, 65-128,
+  129+ cycles). Empty entries are omitted. `fetch` has the same statistics for
+  instruction fetches in front of the L1I, `l1d_line` for L1D line requests to the L2, `ddr_line`
+  for L2 line requests to DDR3, and `lsu_life` for the dispatch-to-retire time
+  of loads and stores.
+- `derived`: cache hit rates, average fill cycles, L1D and L1I stall cycles,
+  average outstanding data requests, average store-buffer and memory-queue occupancy and average refill cycles per mispredict.
+- `pc_samples` (totals only): every 256 profiled cycles the simulator records
+  the PC of the next instruction to retire; `top` lists the 512 most frequent
+  PCs. `python util\profile_pcs.py <profile.json> build\sw\doom\doom.elf [--pcs N]`
+  maps them to functions.
+The `sections` array contains the counter and histogram deltas between
+successive events, with `start_cycle` and `end_cycle` relative to the start of
+profiling. A `newline` trigger includes the preceding UART line in `text`
+(without the LF or CRLF terminator). A `frame` trigger includes a one-based
+`frame` number and marks the start of a framebuffer transfer, even in headless
+mode; Doom also reports the frame's `gametic`. Doom's first transfer covers the whole screen; subsequent transfers
+cover the game area. A `marker` trigger names the Doom phase marker that
+ended the section (`display_start`, `render_end`, `copy_start`, `copy_end`,
+`fb_submitted`, `fb_wait_done`, and `r_init_*_enter`/`_exit` for
+`R_InitData`, `R_InitTextures`, `R_InitFlats` and `R_InitSpriteLumps`), plus
+`uart_pending` when a UART line is incomplete. `fb_wait_done` sections also
+carry `panel_hash`, a 64-bit FNV-1a hash of the simulated panel image after the
+transfer, for checking that two runs drew the same frames. Firmware writes
+`0x50524F00 | code` to `0xC000FFFC`, and `0x47000000 | gametic` to
+`0xC000FFF8`; both are unused words in the LED block that
+hardware acknowledges and ignores (`sw\ports\doom\profile_marker.h`). Writes
+without the tag or with an unrecognized code do not close a section. Each section has
+the same counter, `mem`, `fetch`, latency and `derived` fields as the totals. Activity
+since the last event is included in the
+cumulative totals but not yet in a section.
 
 ### Simulation regressions
 

@@ -22,6 +22,23 @@ uart-echo-uboot-sd: sw
 	$(MKIMAGE) -A riscv -O u-boot -T script -C none -n "DE10 UART echo" -d build/sw/echo.cmd build/sw/boot.scr
 	$(PYTHON) util/make_uboot_sd.py build/sw/uart-echo-uboot.img build/sw/boot.scr build/sw/tests/ddr3/10_uart_echo.bin
 
+.PHONY: doom doom-sd doom-sim-image
+doom:
+	$(MAKE) -C sw/ports/doom
+
+doom-sd: doom
+	$(if $(strip $(WAD)),,$(error Set WAD to a local Doom-compatible IWAD))
+	mkdir -p build/sw/doom/doom
+	cp "$(WAD)" build/sw/doom/doom/game.wad
+	sed 's/\r$$//' sw/ports/doom/boot.cmd > build/sw/doom/boot.cmd
+	$(MKIMAGE) -A riscv -O u-boot -T script -C none -n "DE10 Doom" -d build/sw/doom/boot.cmd build/sw/doom/boot.scr
+	$(PYTHON) util/make_uboot_sd.py build/sw/doom/doom-sd.img build/sw/doom/boot.scr build/sw/doom/doom.bin build/sw/doom/doom
+
+doom-sim-image: doom
+	$(if $(strip $(WAD)),,$(error Set WAD to a local Doom-compatible IWAD))
+	$(MAKE) -C sw/ports/doom sim-boot
+	$(PYTHON) util/make_doom_sim_image.py build/sw/doom/doom.bin "$(WAD)" build/sw/doom/doom-ddr.bin
+
 # Questa/ModelSim SVUnit regression; pass TESTS=dv/soc (etc.) to narrow it.
 TESTS ?= dv
 .PHONY: test

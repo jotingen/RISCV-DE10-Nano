@@ -30,5 +30,8 @@ verbose.log
 /build/
 /target/
 
+# Local Doom game data
+*.[wW][aA][dD]
+
 #Python
 __pycache__/
