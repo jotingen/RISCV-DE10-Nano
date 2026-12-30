@@ -75,90 +75,15 @@ logic           ADC_SCK;
 logic           ADC_SDI;
 logic           ADC_SDO;
 
-//////////// GPIO_0; GPIO connect to GPIO Default //////////
-logic           GPIO_0_00;
-logic           GPIO_0_01; //UART GND
-logic           GPIO_0_02;
-logic           GPIO_0_03; //UART RXD
-logic           GPIO_0_04;
-logic           GPIO_0_05; //UART TXD
-logic           GPIO_0_06;
-logic           GPIO_0_07; //UART CTS
-logic           GPIO_0_08;
-logic           GPIO_0_09; //UART RTS
-logic           GPIO_0_10;
-logic           GPIO_0_11;
-logic           GPIO_0_12;
-logic           GPIO_0_13;
-logic           GPIO_0_14;
-logic           GPIO_0_15;
-logic           GPIO_0_16;
-logic           GPIO_0_17;
-logic           GPIO_0_18;
-logic           GPIO_0_19;
-logic           GPIO_0_20;
-logic           GPIO_0_21;
-logic           GPIO_0_22;
-logic           GPIO_0_23;
-logic           GPIO_0_24;
-logic           GPIO_0_25;
-logic           GPIO_0_26;
-logic           GPIO_0_27;
-logic           GPIO_0_28;
-logic           GPIO_0_29;
-logic           GPIO_0_30;
-logic           GPIO_0_31;
-logic           GPIO_0_32;
-logic           GPIO_0_33;
-logic           GPIO_0_34;
-logic           GPIO_0_35;
-
-//////////// GPIO_1; GPIO connect to GPIO Default //////////
-logic           GPIO_1_00;
-logic           GPIO_1_01;
-logic           GPIO_1_02;
-logic           GPIO_1_03;
-logic           GPIO_1_04;
-logic           GPIO_1_05;
-logic           GPIO_1_06;
-logic           GPIO_1_07;
-logic           GPIO_1_08;
-logic           GPIO_1_09;
-logic           GPIO_1_10;
-logic           GPIO_1_11;
-logic           GPIO_1_12;
-logic           GPIO_1_13;
-logic           GPIO_1_14;
-logic           GPIO_1_15;
-logic           GPIO_1_16;
-logic           GPIO_1_17;
-logic           GPIO_1_18;
-logic           GPIO_1_19;
-logic           GPIO_1_20;
-logic           GPIO_1_21;
-logic           GPIO_1_22;
-logic           GPIO_1_23;
-logic           GPIO_1_24;
-logic           GPIO_1_25;
-logic           GPIO_1_26;
-logic           GPIO_1_27;
-logic           GPIO_1_28;
-logic           GPIO_1_29;
-logic           GPIO_1_30;
-logic           GPIO_1_31;
-logic           GPIO_1_32;
-logic           GPIO_1_33;
-logic           GPIO_1_34;
-logic           GPIO_1_35;
-
-//////////// ARDUINO //////////
-logic           SD_CS; 
-logic           LCD_DC;
-logic           LCD_CS;
-logic           MOSI;  
-logic           MISO;  
-logic           SCK;   
-logic           GND;   
+//////////// SD card and console //////////
+logic           SD_CLK;
+logic           SD_CMD_OUT, SD_CMD_OE, SD_CMD_IN;
+logic  [3:0]    SD_DAT_OUT, SD_DAT_OE, SD_DAT_IN;
+logic           console_tx_valid;
+logic  [7:0]    console_tx_data;
+logic           console_rx_valid = 1'b0;
+logic  [7:0]    console_rx_data = '0;
+logic           console_rx_ready;
 
 //////////// HDMI //////////
 wire            HDMI_I2C_SCL;
@@ -267,98 +192,6 @@ top de10nano(
   .ADC_SDI,
   .ADC_SDO,
   
-  .GPIO_0_00,
-  .GPIO_0_01, //UART GND
-  .GPIO_0_02,
-  .GPIO_0_03, //UART RXD
-  .GPIO_0_04,
-  .GPIO_0_05, //UART TXD
-  .GPIO_0_06,
-  .GPIO_0_07, //UART CTS
-  .GPIO_0_08,
-  .GPIO_0_09, //UART RTS
-  .GPIO_0_10,
-  .GPIO_0_11,
-  .GPIO_0_12,
-  .GPIO_0_13,
-  .GPIO_0_14,
-  .GPIO_0_15,
-  .GPIO_0_16,
-  .GPIO_0_17,
-  .GPIO_0_18,
-  .GPIO_0_19,
-  .GPIO_0_20,
-  .GPIO_0_21,
-  .GPIO_0_22,
-  .GPIO_0_23,
-  .GPIO_0_24,
-  .GPIO_0_25,
-  .GPIO_0_26,
-  .GPIO_0_27,
-  .GPIO_0_28,
-  .GPIO_0_29,
-  .GPIO_0_30,
-  .GPIO_0_31,
-  .GPIO_0_32,
-  .GPIO_0_33,
-  .GPIO_0_34,
-  .GPIO_0_35,
-  
-  .GPIO_1_00,
-  .GPIO_1_01,
-  .GPIO_1_02,
-  .GPIO_1_03,
-  .GPIO_1_04,
-  .GPIO_1_05,
-  .GPIO_1_06,
-  .GPIO_1_07,
-  .GPIO_1_08,
-  .GPIO_1_09,
-  .GPIO_1_10,
-  .GPIO_1_11,
-  .GPIO_1_12,
-  .GPIO_1_13,
-  .GPIO_1_14,
-  .GPIO_1_15,
-  .GPIO_1_16,
-  .GPIO_1_17,
-  .GPIO_1_18,
-  .GPIO_1_19,
-  .GPIO_1_20,
-  .GPIO_1_21,
-  .GPIO_1_22,
-  .GPIO_1_23,
-  .GPIO_1_24,
-  .GPIO_1_25,
-  .GPIO_1_26,
-  .GPIO_1_27,
-  .GPIO_1_28,
-  .GPIO_1_29,
-  .GPIO_1_30,
-  .GPIO_1_31,
-  .GPIO_1_32,
-  .GPIO_1_33,
-  .GPIO_1_34,
-  .GPIO_1_35,
-  
-  .ARDUINO_IO_00 (),
-  .ARDUINO_IO_01 (),
-  .ARDUINO_IO_02 (),
-  .ARDUINO_IO_03 (),
-  .ARDUINO_IO_04 (TP_CS),
-  .ARDUINO_IO_05 (SD_CS),
-  .ARDUINO_IO_06 (),
-  .ARDUINO_IO_07 (LCD_DC),
-  .ARDUINO_IO_08 (LCD_RST),
-  .ARDUINO_IO_09 (LCD_BL),
-  .ARDUINO_IO_10 (LCD_CS),
-  .ARDUINO_IO_11 (MOSI),
-  .ARDUINO_IO_12 (MISO),
-  .ARDUINO_IO_13 (SCLK),
-  .ARDUINO_IO_14 (GND),
-  .ARDUINO_IO_15 (),
-  .ARDUINO_RESET_N (rst_n),
-  
   .HDMI_I2C_SCL,
   .HDMI_I2C_SDA,
   .HDMI_I2S,
@@ -381,6 +214,13 @@ top de10nano(
   .ddr3_avl_read_req,    
   .ddr3_avl_write_req,   
   .ddr3_avl_size,
+  .SD_CLK, .SD_CMD_OUT, .SD_CMD_OE, .SD_CMD_IN,
+  .SD_DAT_OUT, .SD_DAT_OE, .SD_DAT_IN,
+  .sim_console_tx_valid (console_tx_valid),
+  .sim_console_tx_data  (console_tx_data),
+  .sim_console_rx_valid (console_rx_valid),
+  .sim_console_rx_data  (console_rx_data),
+  .sim_console_rx_ready (console_rx_ready),
 
   .rvfi_valid,
   .rvfi_order,
@@ -430,14 +270,18 @@ ddr3_model ddr3 (
   .ddr3_avl_size        (ddr3_avl_size)        
 );
 
-spi_sd_model sd (
-  .rstn  (rst_n),
-  .ncs   (SD_CS),
-  .sclk  (SCLK),
-  .mosi  (MOSI),
-  .miso  (MISO)
+sd_native_card_model sd (
+  .sd_clk      (SD_CLK),
+  .host_cmd    (SD_CMD_OUT),
+  .host_cmd_oe (SD_CMD_OE),
+  .host_dat    (SD_DAT_OUT),
+  .host_dat_oe (SD_DAT_OE),
+  .cmd_line    (SD_CMD_IN),
+  .dat_line    (SD_DAT_IN)
 );
-
+assign HDMI_TX_INT = 1'b1;
+pullup (HDMI_I2C_SCL);
+pullup (HDMI_I2C_SDA);
 riscv_rvfimon monitor (
   .clock(clk),
   .reset(rst),
@@ -464,79 +308,6 @@ riscv_rvfimon monitor (
   .rvfi_mem_extamo,
   .errcode
 );
-
-//assign  GPIO_0_03 = '1;
-//
-//logic uart_state_idle;
-//logic uart_state_something;
-//logic [3:0] uart_state_timer;
-//logic [11:0] uart_buffer;
-//initial
-//  begin
-//  uart_state_idle = '1;
-//  uart_state_something  = '0;
-//  uart_state_timer  = '0;
-//  end
-//always
-//  begin
-//  #240
-//  uart_state_idle <=        '0;
-//  uart_state_something  <=  '0;
-//  uart_state_timer  <=            uart_state_timer;             
-//  uart_buffer <= {uart_buffer[10:0],GPIO_0_05};
-//  case('1)
-//    uart_state_idle: begin
-//                     if(GPIO_0_05 == '0)
-//                       begin
-//                       //$write(GPIO_0_05);
-//                       uart_state_something <= '1;
-//                       end 
-//                     else
-//                       begin
-//                       uart_state_idle <= '1;
-//                       end 
-//                     end
-//    uart_state_something: begin
-//                     //$write(GPIO_0_05);
-//                     if(uart_state_timer == 'd10)
-//                       begin
-//                       //$display("");
-//                       //$display("%b",{uart_buffer[10:0],GPIO_0_05});
-//                       //$display("%h",{uart_buffer[2],
-//                       //               uart_buffer[3],
-//                       //               uart_buffer[4],
-//                       //               uart_buffer[5],
-//                       //               uart_buffer[6],
-//                       //               uart_buffer[7],
-//                       //               uart_buffer[8],
-//                       //               uart_buffer[9]});
-//                       //$display("%c",{uart_buffer[2],
-//                       //               uart_buffer[3],
-//                       //               uart_buffer[4],
-//                       //               uart_buffer[5],
-//                       //               uart_buffer[6],
-//                       //               uart_buffer[7],
-//                       //               uart_buffer[8],
-//                       //               uart_buffer[9]});
-//                       $write("%c",{uart_buffer[2],
-//                                    uart_buffer[3],
-//                                    uart_buffer[4],
-//                                    uart_buffer[5],
-//                                    uart_buffer[6],
-//                                    uart_buffer[7],
-//                                    uart_buffer[8],
-//                                    uart_buffer[9]});
-//                       uart_state_timer <= '0;
-//                       uart_state_idle <= '1;
-//                       end 
-//                     else
-//                       begin
-//                       uart_state_timer <= uart_state_timer + 1;
-//                       uart_state_something <= '1;
-//                       end 
-//                     end
-//  endcase
-//  end
 
   //===================================
   // Build
@@ -667,14 +438,15 @@ riscv_rvfimon monitor (
     step();
   end
 
-  // The UART pins live in the peripheral clock domain.
+  // The console stream lives in the peripheral clock domain.
   always @(posedge periph_clk)
     begin
     #9;
-    uart_mon.monitor(.RTS (GPIO_0_09),
-                     .TXD (GPIO_0_05));
-    uart_dvr.drive(.CTS (GPIO_0_07),
-                   .RXD (GPIO_0_03));
+    uart_mon.monitor(.tx_valid (console_tx_valid),
+                     .tx_data  (console_tx_data));
+    uart_dvr.drive(.rx_ready (console_rx_ready),
+                   .rx_valid (console_rx_valid),
+                   .rx_data  (console_rx_data));
     end
 
   initial

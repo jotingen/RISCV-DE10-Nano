@@ -1,36 +1,48 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
- * Host driver for the DE10-Nano SoC's SPI-mode SD command engine. The
- * engine sends one 48-bit command, captures its response bytes, and can
- * capture a single data block. Card protocol is left to U-Boot's MMC core
- * in SPI mode; response handling follows drivers/mmc/mmc_spi.c.
+ * Host driver for the DE10-Nano SoC's native-mode SD host
+ * (hw/rtl/periph/sdcard/sd_host.sv) on the microSD socket the HPS lends to
+ * the FPGA. The host runs one command at a time with an optional single-block
+ * read or 512-byte write; U-Boot's MMC core drives the card protocol.
  */
 #include <dm.h>
 #include <mmc.h>
+#include <stdio.h>
 #include <asm/io.h>
 #include <linux/bitops.h>
+#include <linux/delay.h>
 #include <linux/errno.h>
 #include <linux/kernel.h>
 
-#define SD_CMD_SEND	0x04
-#define SD_CMD_LO	0x08
-#define SD_CMD_HI	0x0c
-#define SD_RSP_READY	0x10
-#define SD_RSP_LO	0x14
-#define SD_RSP_HI	0x18
-#define SD_STATUS	0x1c
-#define SD_SCK_DIV	0x20
+#define SD_STATUS	0x00
+#define SD_CLKDIV	0x04
+#define SD_CTRL		0x08
+#define SD_ARG		0x0c
+#define SD_CMD		0x10
+#define SD_RSP(n)	(0x14 + 4 * (n))
+#define SD_RDLEN	0x24
 #define SD_DATA		0x200
-#define SD_DATA_MAX	512
+#define SD_BLOCK	512
+
+#define ST_BUSY		(BIT(0) | BIT(1))
+#define ST_GRANT	BIT(2)
+#define ST_DAT0		BIT(3)
+#define ST_RSP_TIMEOUT	BIT(8)
+#define ST_RSP_CRC	BIT(9)
+#define ST_RD_TIMEOUT	BIT(10)
+#define ST_RD_CRC	BIT(11)
+#define ST_WR_ERROR	BIT(12)
+#define ST_ERRORS	(0x1f << 8)
+
+#define CMD_RSP_SHORT	(1 << 8)
+#define CMD_RSP_LONG	(2 << 8)
+#define CMD_RSP_NOCRC	(3 << 8)
+#define CMD_READ	BIT(12)
+#define CMD_WRITE	BIT(13)
 
 #define SD_REF_HZ	50000000
-#define SD_DIV_MAX	0xffff
-/* The engine's reset divider, proven with the boards' SD sockets. */
-#define SD_F_MAX	DIV_ROUND_UP(SD_REF_HZ, 7)
-
-#define R1_IDLE		BIT(0)
-#define R1_ILLEGAL	BIT(2)
-#define R1_COM_CRC	BIT(3)
+#define SD_F_MAX	25000000
+#define SD_BUSY_US	500000
 
 struct de10_mmc_plat {
 	struct mmc_config cfg;
@@ -41,78 +53,45 @@ struct de10_mmc_priv {
 	void __iomem *regs;
 };
 
-static u8 crc7(const u8 *buf, unsigned int len)
+static int de10_mmc_wait_dat0(void __iomem *regs)
 {
-	u8 crc = 0;
-
-	while (len--) {
-		u8 byte = *buf++;
-
-		for (int bit = 0; bit < 8; ++bit, byte <<= 1) {
-			bool fb = ((byte ^ (crc << 1)) & 0x80) != 0;
-
-			crc = (crc << 1) & 0x7f;
-			if (fb)
-				crc ^= 0x09;
-		}
+	for (unsigned int us = 0; us < SD_BUSY_US; ++us) {
+		if (readl(regs + SD_STATUS) & ST_DAT0)
+			return 0;
+		udelay(1);
 	}
-	return crc;
+	return -ETIMEDOUT;
 }
 
-static u16 crc16(const u8 *buf, unsigned int len)
+static int de10_mmc_xfer(void __iomem *regs, struct mmc_cmd *cmd,
+			 u32 flags, unsigned int len)
 {
-	u16 crc = 0;
-
-	while (len--) {
-		crc ^= (u16)*buf++ << 8;
-		for (int bit = 0; bit < 8; ++bit)
-			crc = (crc << 1) ^ (crc & 0x8000 ? 0x1021 : 0);
-	}
-	return crc;
-}
-
-/*
- * Run one command. @rsp receives @rsp_len response bytes, first byte (R1)
- * in the most significant position. A data block of @data_len bytes, if
- * requested, is copied out and checked against its CRC16.
- */
-static int de10_mmc_xfer(struct de10_mmc_priv *priv, u8 idx, u32 arg,
-			 unsigned int rsp_len, u64 *rsp, u8 *data,
-			 unsigned int data_len)
-{
-	void __iomem *regs = priv->regs;
-	u8 frame[5] = { 0x40 | idx, arg >> 24, arg >> 16, arg >> 8, arg };
 	u32 status;
-	u8 r1;
 
-	writel(3, regs + SD_STATUS);
-	writel(arg << 8 | crc7(frame, sizeof(frame)) << 1 | 1, regs + SD_CMD_LO);
-	writel((u32)!!data << 31 | rsp_len << 24 | (u32)frame[0] << 8 | arg >> 24,
-	       regs + SD_CMD_HI);
-	writel(1, regs + SD_CMD_SEND);
-	while (!readl(regs + SD_RSP_READY))
-		;
-	*rsp = (u64)readl(regs + SD_RSP_HI) << 32 | readl(regs + SD_RSP_LO);
-	status = readl(regs + SD_STATUS);
+	if (flags & CMD_READ)
+		writel(len - 1, regs + SD_RDLEN);
+	writel(cmd->cmdarg, regs + SD_ARG);
+	writel(flags | cmd->cmdidx, regs + SD_CMD);
+	do
+		status = readl(regs + SD_STATUS);
+	while (status & ST_BUSY);
+	writel(ST_ERRORS, regs + SD_STATUS);
 
-	r1 = *rsp >> (8 * (rsp_len - 1));
-	if (status & 1)
+	if (status & (ST_RSP_TIMEOUT | ST_RD_TIMEOUT))
 		return -ETIMEDOUT;
-	if (r1 & R1_COM_CRC)
+	if (status & (ST_RSP_CRC | ST_RD_CRC))
 		return -EILSEQ;
-	if (r1 & ~R1_IDLE)
+	if (status & ST_WR_ERROR)
 		return -EIO;
-	if (!data)
-		return 0;
-	if (status & 2)
-		return -ETIMEDOUT;
 
-	for (unsigned int i = 0; i < data_len; ++i)
-		data[i] = readb(regs + SD_DATA + i);
-	if (crc16(data, data_len) !=
-	    (readb(regs + SD_DATA + data_len) << 8 |
-	     readb(regs + SD_DATA + data_len + 1)))
-		return -EILSEQ;
+	if (cmd->resp_type & MMC_RSP_136) {
+		for (int i = 0; i < 4; ++i)
+			cmd->response[i] = readl(regs + SD_RSP(3 - i));
+	} else if (cmd->resp_type & MMC_RSP_PRESENT) {
+		cmd->response[0] = readl(regs + SD_RSP(0));
+	}
+	if ((cmd->resp_type & MMC_RSP_BUSY) || (flags & CMD_WRITE))
+		return de10_mmc_wait_dat0(regs);
 	return 0;
 }
 
@@ -120,104 +99,54 @@ static int de10_mmc_send_cmd(struct udevice *dev, struct mmc_cmd *cmd,
 			     struct mmc_data *data)
 {
 	struct de10_mmc_priv *priv = dev_get_priv(dev);
-	u32 arg = cmd->cmdarg;
-	u8 block[16];
-	u8 *dest = NULL;
-	unsigned int rsp_len = 1, data_len = 0;
-	u64 rsp;
+	void __iomem *regs = priv->regs;
+	u32 flags = 0;
 	int ret;
 
 	memset(cmd->response, 0, sizeof(cmd->response));
-	if (data) {
-		if (!(data->flags & MMC_DATA_READ) || data->blocks != 1 ||
-		    data->blocksize > SD_DATA_MAX)
-			return -EOPNOTSUPP;
-		dest = (u8 *)data->dest;
-		data_len = data->blocksize;
-	}
+	if (cmd->resp_type & MMC_RSP_136)
+		flags = CMD_RSP_LONG;
+	else if (cmd->resp_type & MMC_RSP_CRC)
+		flags = CMD_RSP_SHORT;
+	else if (cmd->resp_type & MMC_RSP_PRESENT)
+		flags = CMD_RSP_NOCRC;
 
-	switch (cmd->cmdidx) {
-	case SD_CMD_APP_SEND_OP_COND:
-	case MMC_CMD_SEND_OP_COND:
-		arg = OCR_HCS;
-		break;
-	case SD_CMD_SEND_IF_COND:
-	case MMC_CMD_SPI_READ_OCR:
-		rsp_len = 5;
-		break;
-	case MMC_CMD_SEND_STATUS:
-		rsp_len = 2;
-		break;
-	case MMC_CMD_SEND_CSD:
-	case MMC_CMD_SEND_CID:
-		dest = block;
-		data_len = sizeof(block);
-		break;
-	case MMC_CMD_READ_MULTIPLE_BLOCK:
-	case MMC_CMD_STOP_TRANSMISSION:
-	case MMC_CMD_WRITE_SINGLE_BLOCK:
-	case MMC_CMD_WRITE_MULTIPLE_BLOCK:
-	case MMC_CMD_ERASE:
+	if (!data)
+		return de10_mmc_xfer(regs, cmd, flags, 0);
+	if (data->blocks != 1 || data->blocksize > SD_BLOCK ||
+	    ((data->flags & MMC_DATA_WRITE) && data->blocksize != SD_BLOCK))
 		return -EOPNOTSUPP;
+
+	if (data->flags & MMC_DATA_WRITE) {
+		const u8 *src = (const u8 *)data->src;
+
+		for (unsigned int i = 0; i < SD_BLOCK; i += 4)
+			writel(src[i] | src[i + 1] << 8 | src[i + 2] << 16 |
+			       (u32)src[i + 3] << 24, regs + SD_DATA + i);
+		return de10_mmc_xfer(regs, cmd, flags | CMD_WRITE, SD_BLOCK);
 	}
 
-	/* A card may need several CMD0s after power-up to enter SPI mode. */
-	for (int tries = cmd->cmdidx == MMC_CMD_GO_IDLE_STATE ? 8 : 1;;) {
-		ret = de10_mmc_xfer(priv, cmd->cmdidx, arg, rsp_len, &rsp,
-				    dest, data_len);
-		if (cmd->cmdidx == MMC_CMD_GO_IDLE_STATE && !ret &&
-		    rsp != R1_IDLE)
-			ret = -ETIMEDOUT;
-		if (!ret || !--tries)
-			break;
-	}
-	if (ret)
-		return ret;
-
-	switch (cmd->cmdidx) {
-	case SD_CMD_APP_SEND_OP_COND:
-	case MMC_CMD_SEND_OP_COND:
-		cmd->response[0] = (rsp & R1_IDLE) ? 0 : OCR_BUSY;
-		break;
-	case SD_CMD_SEND_IF_COND:
-	case MMC_CMD_SPI_READ_OCR:
-		cmd->response[0] = (u32)rsp;
-		break;
-	case MMC_CMD_SEND_STATUS:
-		cmd->response[0] = (rsp & 0xffff) ? MMC_STATUS_ERROR :
-				   MMC_STATUS_RDY_FOR_DATA;
-		break;
-	case MMC_CMD_SEND_CSD:
-	case MMC_CMD_SEND_CID:
-		for (int i = 0; i < 4; ++i)
-			cmd->response[i] = block[4 * i] << 24 |
-					   block[4 * i + 1] << 16 |
-					   block[4 * i + 2] << 8 | block[4 * i + 3];
-		break;
-	default:
-		cmd->response[0] = (u32)rsp;
-		break;
-	}
-	return 0;
+	ret = de10_mmc_xfer(regs, cmd, flags | CMD_READ, data->blocksize);
+	if (!ret)
+		for (unsigned int i = 0; i < data->blocksize; ++i)
+			data->dest[i] = readb(regs + SD_DATA + i);
+	return ret;
 }
 
 static int de10_mmc_set_ios(struct udevice *dev)
 {
 	struct de10_mmc_priv *priv = dev_get_priv(dev);
 	struct mmc *mmc = mmc_get_mmc_dev(dev);
-	unsigned int div;
 
-	if (!mmc->clock)
-		return 0;
-	div = clamp_t(unsigned int, DIV_ROUND_UP(SD_REF_HZ, mmc->clock) - 1, 1, SD_DIV_MAX);
-	writel(div, priv->regs + SD_SCK_DIV);
+	if (mmc->clock) {
+		unsigned int half = DIV_ROUND_UP(SD_REF_HZ, 2 * mmc->clock);
+
+		writel(clamp_t(unsigned int, half, 1, 0x10000) - 1,
+		       priv->regs + SD_CLKDIV);
+	}
+	writel(mmc->bus_width == 4, priv->regs + SD_CTRL);
 	return 0;
 }
-
-static const struct dm_mmc_ops de10_mmc_ops = {
-	.send_cmd = de10_mmc_send_cmd,
-	.set_ios = de10_mmc_set_ios,
-};
 
 static int de10_mmc_probe(struct udevice *dev)
 {
@@ -228,6 +157,14 @@ static int de10_mmc_probe(struct udevice *dev)
 	priv->regs = dev_read_addr_ptr(dev);
 	if (!priv->regs)
 		return -EINVAL;
+	/* The card is the HPS's until its boot script hands it over. */
+	if (!(readl(priv->regs + SD_STATUS) & ST_GRANT)) {
+		printf("Waiting for the HPS to hand over the SD card\n");
+		while (!(readl(priv->regs + SD_STATUS) & ST_GRANT))
+			;
+	}
+	/* Give the card its 74 power-up clocks at the 400 kHz reset rate. */
+	udelay(1000);
 	upriv->mmc = &plat->mmc;
 	return 0;
 }
@@ -238,13 +175,18 @@ static int de10_mmc_bind(struct udevice *dev)
 	struct mmc_config *cfg = &plat->cfg;
 
 	cfg->name = dev->name;
-	cfg->host_caps = MMC_MODE_SPI;
+	cfg->host_caps = MMC_MODE_4BIT;
 	cfg->voltages = MMC_VDD_32_33 | MMC_VDD_33_34;
 	cfg->f_min = 400000;
 	cfg->f_max = SD_F_MAX;
 	cfg->b_max = 1;
 	return mmc_bind(dev, &plat->mmc, cfg);
 }
+
+static const struct dm_mmc_ops de10_mmc_ops = {
+	.send_cmd = de10_mmc_send_cmd,
+	.set_ios = de10_mmc_set_ios,
+};
 
 static const struct udevice_id de10_mmc_ids[] = {
 	{ .compatible = "jotingen,de10-sd" },

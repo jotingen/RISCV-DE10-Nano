@@ -27,6 +27,14 @@ output logic           HPS_DDR3_RAS_N,
 output logic           HPS_DDR3_RESET_N,
 input  logic           HPS_DDR3_RZQ,
 output logic           HPS_DDR3_WE_N,
+`ifndef SIM
+inout wire            HPS_SD_CMD,
+inout wire            HPS_SD_CLK,
+inout wire [3:0]      HPS_SD_DAT,
+// HPS UART0 pins (the USB-UART console), lent to the FPGA after boot.
+inout wire            HPS_UART_RX,
+inout wire            HPS_UART_TX,
+`endif
 
 //////////// KEY //////////
 input  logic  [1:0]    KEY,
@@ -39,199 +47,6 @@ output logic           ADC_CONVST,
 output logic           ADC_SCK,
 output logic           ADC_SDI,
 input  logic           ADC_SDO,
-
-//////////// GPIO_0, GPIO connect to GPIO Default //////////
-`ifdef SIM
-output logic           GPIO_0_00,
-output logic           GPIO_0_01, //UART GND
-output logic           GPIO_0_02,
-input  logic           GPIO_0_03, //UART RXD
-output logic           GPIO_0_04,
-output logic           GPIO_0_05, //UART TXD
-output logic           GPIO_0_06,
-input  logic           GPIO_0_07, //UART CTS
-output logic           GPIO_0_08,
-output logic           GPIO_0_09, //UART RTS
-output logic           GPIO_0_10,
-output logic           GPIO_0_11,
-output logic           GPIO_0_12,
-output logic           GPIO_0_13,
-output logic           GPIO_0_14,
-output logic           GPIO_0_15,
-output logic           GPIO_0_16,
-output logic           GPIO_0_17,
-output logic           GPIO_0_18,
-output logic           GPIO_0_19,
-output logic           GPIO_0_20,
-output logic           GPIO_0_21,
-output logic           GPIO_0_22,
-output logic           GPIO_0_23,
-output logic           GPIO_0_24,
-output logic           GPIO_0_25,
-output logic           GPIO_0_26,
-output logic           GPIO_0_27,
-output logic           GPIO_0_28,
-output logic           GPIO_0_29,
-output logic           GPIO_0_30,
-output logic           GPIO_0_31,
-output logic           GPIO_0_32,
-output logic           GPIO_0_33,
-output logic           GPIO_0_34,
-output logic           GPIO_0_35,
-`else
-inout  wire            GPIO_0_00,
-inout  wire            GPIO_0_01,
-inout  wire            GPIO_0_02,
-inout  wire            GPIO_0_03,
-inout  wire            GPIO_0_04,
-inout  wire            GPIO_0_05,
-inout  wire            GPIO_0_06,
-inout  wire            GPIO_0_07,
-inout  wire            GPIO_0_08,
-inout  wire            GPIO_0_09,
-inout  wire            GPIO_0_10,
-inout  wire            GPIO_0_11,
-inout  wire            GPIO_0_12,
-inout  wire            GPIO_0_13,
-inout  wire            GPIO_0_14,
-inout  wire            GPIO_0_15,
-inout  wire            GPIO_0_16,
-inout  wire            GPIO_0_17,
-inout  wire            GPIO_0_18,
-inout  wire            GPIO_0_19,
-inout  wire            GPIO_0_20,
-inout  wire            GPIO_0_21,
-inout  wire            GPIO_0_22,
-inout  wire            GPIO_0_23,
-inout  wire            GPIO_0_24,
-inout  wire            GPIO_0_25,
-inout  wire            GPIO_0_26,
-inout  wire            GPIO_0_27,
-inout  wire            GPIO_0_28,
-inout  wire            GPIO_0_29,
-inout  wire            GPIO_0_30,
-inout  wire            GPIO_0_31,
-inout  wire            GPIO_0_32,
-inout  wire            GPIO_0_33,
-inout  wire            GPIO_0_34,
-inout  wire            GPIO_0_35,
-`endif
-
-//////////// GPIO_1, GPIO connect to GPIO Default //////////
-`ifdef SIM
-output logic           GPIO_1_00,
-output logic           GPIO_1_01,
-output logic           GPIO_1_02,
-output logic           GPIO_1_03,
-output logic           GPIO_1_04,
-output logic           GPIO_1_05,
-output logic           GPIO_1_06,
-output logic           GPIO_1_07,
-output logic           GPIO_1_08,
-output logic           GPIO_1_09,
-output logic           GPIO_1_10,
-output logic           GPIO_1_11,
-output logic           GPIO_1_12,
-output logic           GPIO_1_13,
-output logic           GPIO_1_14,
-output logic           GPIO_1_15,
-output logic           GPIO_1_16,
-output logic           GPIO_1_17,
-output logic           GPIO_1_18,
-output logic           GPIO_1_19,
-output logic           GPIO_1_20,
-output logic           GPIO_1_21,
-output logic           GPIO_1_22,
-output logic           GPIO_1_23,
-output logic           GPIO_1_24,
-output logic           GPIO_1_25,
-output logic           GPIO_1_26,
-output logic           GPIO_1_27,
-output logic           GPIO_1_28,
-output logic           GPIO_1_29,
-output logic           GPIO_1_30,
-output logic           GPIO_1_31,
-output logic           GPIO_1_32,
-output logic           GPIO_1_33,
-output logic           GPIO_1_34,
-output logic           GPIO_1_35,
-`else
-inout  wire            GPIO_1_00,
-inout  wire            GPIO_1_01,
-inout  wire            GPIO_1_02,
-inout  wire            GPIO_1_03,
-inout  wire            GPIO_1_04,
-inout  wire            GPIO_1_05,
-inout  wire            GPIO_1_06,
-inout  wire            GPIO_1_07,
-inout  wire            GPIO_1_08,
-inout  wire            GPIO_1_09,
-inout  wire            GPIO_1_10,
-inout  wire            GPIO_1_11,
-inout  wire            GPIO_1_12,
-inout  wire            GPIO_1_13,
-inout  wire            GPIO_1_14,
-inout  wire            GPIO_1_15,
-inout  wire            GPIO_1_16,
-inout  wire            GPIO_1_17,
-inout  wire            GPIO_1_18,
-inout  wire            GPIO_1_19,
-inout  wire            GPIO_1_20,
-inout  wire            GPIO_1_21,
-inout  wire            GPIO_1_22,
-inout  wire            GPIO_1_23,
-inout  wire            GPIO_1_24,
-inout  wire            GPIO_1_25,
-inout  wire            GPIO_1_26,
-inout  wire            GPIO_1_27,
-inout  wire            GPIO_1_28,
-inout  wire            GPIO_1_29,
-inout  wire            GPIO_1_30,
-inout  wire            GPIO_1_31,
-inout  wire            GPIO_1_32,
-inout  wire            GPIO_1_33,
-inout  wire            GPIO_1_34,
-inout  wire            GPIO_1_35,
-`endif
-
-//////////// ARDUINO //////////
-`ifdef SIM
-output logic           ARDUINO_IO_00,
-output logic           ARDUINO_IO_01,
-output logic           ARDUINO_IO_02,
-output logic           ARDUINO_IO_03,
-output logic           ARDUINO_IO_04,
-output logic           ARDUINO_IO_05,
-output logic           ARDUINO_IO_06,
-output logic           ARDUINO_IO_07,
-output logic           ARDUINO_IO_08,
-output logic           ARDUINO_IO_09,
-output logic           ARDUINO_IO_10,
-output logic           ARDUINO_IO_11,
-input  logic           ARDUINO_IO_12,
-output logic           ARDUINO_IO_13,
-output logic           ARDUINO_IO_14,
-output logic           ARDUINO_IO_15,
-`else
-inout  wire            ARDUINO_IO_00,
-inout  wire            ARDUINO_IO_01,
-inout  wire            ARDUINO_IO_02,
-inout  wire            ARDUINO_IO_03,
-inout  wire            ARDUINO_IO_04,
-inout  wire            ARDUINO_IO_05,
-inout  wire            ARDUINO_IO_06,
-inout  wire            ARDUINO_IO_07,
-inout  wire            ARDUINO_IO_08,
-inout  wire            ARDUINO_IO_09,
-inout  wire            ARDUINO_IO_10,
-inout  wire            ARDUINO_IO_11,
-inout  wire            ARDUINO_IO_12,
-inout  wire            ARDUINO_IO_13,
-inout  wire            ARDUINO_IO_14,
-inout  wire            ARDUINO_IO_15,
-`endif
-
-inout  wire            ARDUINO_RESET_N,
 
 //////////// HDMI //////////
 inout  wire            HDMI_I2C_SCL,
@@ -293,12 +108,31 @@ output logic           HDMI_TX_VS
   output logic [127:0] ddr3_avl_wdata,       
   output logic         ddr3_avl_read_req,    
   output logic         ddr3_avl_write_req,   
-  output logic [8:0]   ddr3_avl_size
+  output logic [8:0]   ddr3_avl_size,
+  // Onboard microSD (on the board it is borrowed from the HPS through LoanIO).
+  output logic         SD_CLK,
+  output logic         SD_CMD_OUT,
+  output logic         SD_CMD_OE,
+  input  logic         SD_CMD_IN,
+  output logic [3:0]   SD_DAT_OUT,
+  output logic [3:0]   SD_DAT_OE,
+  input  logic [3:0]   SD_DAT_IN,
+  // Console byte stream (the JTAG UART on the board).
+  output logic         sim_console_tx_valid,
+  output logic [7:0]   sim_console_tx_data,
+  input  logic         sim_console_rx_valid,
+  input  logic [7:0]   sim_console_rx_data,
+  output logic         sim_console_rx_ready
 `endif
 `ifdef SOC_RUNNER
-  , output logic [31:0] sim_uart_divisor
-  , output logic [7:0]  sim_uart_lcr
   , output logic        sim_frame_start
+  , output logic        sim_vblank
+  , output logic [31:0] sim_display_front
+  , output logic [2:0]  sim_display_ctrl
+  , output logic [9:0]  sim_display_width
+  , output logic [9:0]  sim_display_height
+  , output logic [15:0] sim_display_stride
+  , output logic [23:0] sim_display_border
   , input  logic        sim_profile_enable
   , output bit   [63:0] sim_profile [355]
   , output logic [7:0]  sim_marker
@@ -331,17 +165,8 @@ wishbone_pkg::bus_req_t mmc_keys_inst;
 
 wishbone_pkg::bus_req_t mmc_uart_inst;
 
-wishbone_pkg::bus_req_t mmc_touchpad_inst;
-wishbone_pkg::bus_rsp_t touchpad_mmc_inst;
-
 wishbone_pkg::bus_req_t mmc_display_data;
 wishbone_pkg::bus_rsp_t display_mmc_data;
-
-wishbone_pkg::bus_req_t mmc_displaybuff_inst;
-wishbone_pkg::bus_rsp_t displaybuff_mmc_inst;
-
-wishbone_pkg::bus_req_t mmc_consolebuff_inst;
-wishbone_pkg::bus_rsp_t consolebuff_mmc_inst;
 
 wishbone_pkg::bus_req_t mmc_sdcard_inst;
 
@@ -424,12 +249,12 @@ logic [31:0] IRQ;
 
 // Clock domains:
 //   clk        core, caches, bus, CLINT/PLIC: core_pll from FPGA_CLK1_50
-//   periph_clk UART, shield SPI (display/SD), mtime timebase: FPGA_CLK2_50
+//   periph_clk UART, SD host, HDMI pixel clock, mtime timebase: FPGA_CLK2_50
 //   DDR3_CLK   DDR3 Avalon port: Qsys PLL from FPGA_CLK1_50
 // Peripheral buses cross through wb_cdc bridges. Reset asserts asynchronously
 // from KEY[0] (the board reset pin is burned out) or PLL unlock, and releases
 // the peripheral domain first and the core last.
-localparam CORE_CLK_FREQ = "75.0 MHz";
+localparam CORE_CLK_FREQ = "65.0 MHz";
 
 logic periph_clk;
 logic periph_rst;
@@ -440,11 +265,11 @@ localparam LOCK_BITS = 2;
 localparam LOCK_BITS = 10;
 `endif
 logic [LOCK_BITS-1:0] lock_count;
-logic arst; // ARDUINO_RESET_N from the shield, unused
 logic lock_ok;
 logic key_rst;
 
 assign periph_clk = FPGA_CLK2_50;
+assign key_rst = ~KEY[0];
 
 core_pll #(.OUT_FREQ(CORE_CLK_FREQ)) core_pll (
   .refclk (FPGA_CLK1_50),
@@ -452,8 +277,6 @@ core_pll #(.OUT_FREQ(CORE_CLK_FREQ)) core_pll (
   .outclk (clk),
   .locked (core_pll_locked)
 );
-
-assign key_rst = ~KEY[0];
 
 // The lock must hold for 2**N reference cycles before reset is released.
 logic core_pll_locked_sync;
@@ -518,12 +341,8 @@ tick_cdc mtime_cdc (
 assign IRQ[31:1] = '0;
 
 
-//HDMI TMP
-assign HDMI_TX_CLK = '0;
-assign HDMI_TX_DE  = '0;
-assign HDMI_TX_D   = '0;
-assign HDMI_TX_HS  = '0;
-assign HDMI_TX_VS  = '0;
+// The ADC is not used.
+assign {ADC_CONVST, ADC_SCK, ADC_SDI} = '0;
 
 wishbone_pkg::bus_req_t cpu_data_req;
 wishbone_pkg::bus_rsp_t cpu_data_rsp;
@@ -850,13 +669,50 @@ assign rvfi_csr_minstret_wdata = '0;
   );
   
 `ifdef SOC_RUNNER
-  assign sim_uart_divisor = {16'b0, uart.divisor};
-  assign sim_uart_lcr = uart.lcr;
   assign sim_frame_start = framebuffer_clean_start;
+  assign sim_vblank = display_vblank_start;
+  assign sim_display_front = display.front;
+  assign sim_display_ctrl = display.act_ctrl;
+  assign sim_display_width = display.act_width;
+  assign sim_display_height = display.act_height;
+  assign sim_display_stride = display.act_stride;
+  assign sim_display_border = display.border;
   `include "soc_profile.svh"
 `endif
 
-  // UART and the shield (display/SD SPI) run in the peripheral domain.
+  // HDMI scanout: registers and line fetch in the core domain, pixel timing
+  // from periph_clk. The simulator renders the front buffer from its DDR3
+  // model at each vertical blank instead of fetching lines.
+  logic display_vblank_start, hdmi_scl_oe, hdmi_sda_oe, hdmi_sda_in;
+`ifdef SOC_RUNNER
+  localparam bit SCANOUT_FETCH = 1'b0;
+`else
+  localparam bit SCANOUT_FETCH = 1'b1;
+`endif
+  hdmi_display #(.SCANOUT_FETCH(SCANOUT_FETCH)) display (
+    .clk(clk), .rst(rst),
+    .bus_req(mmc_display_data), .bus_rsp(display_mmc_data),
+    .mem_req(framebuffer_req), .mem_rsp(framebuffer_rsp),
+    .clean_start(framebuffer_clean_start),
+    .clean_first(framebuffer_clean_first),
+    .clean_last(framebuffer_clean_last),
+    .clean_done(framebuffer_clean_done),
+    .vblank_start(display_vblank_start),
+    .pclk(periph_clk), .prst(periph_rst),
+    .tx_clk(HDMI_TX_CLK), .tx_de(HDMI_TX_DE), .tx_hs(HDMI_TX_HS), .tx_vs(HDMI_TX_VS),
+    .tx_d(HDMI_TX_D), .tx_int_n(HDMI_TX_INT),
+    .scl_oe(hdmi_scl_oe), .sda_oe(hdmi_sda_oe), .sda_in(hdmi_sda_in)
+  );
+`ifdef SIM
+  // No ADV7513 model: every setup write is acknowledged.
+  assign hdmi_sda_in = 1'b0;
+`else
+  assign HDMI_I2C_SCL = hdmi_scl_oe ? 1'b0 : 1'bz;
+  assign HDMI_I2C_SDA = hdmi_sda_oe ? 1'b0 : 1'bz;
+  assign hdmi_sda_in = HDMI_I2C_SDA;
+`endif
+
+  // UART and SD host run in the peripheral domain.
   wishbone_pkg::bus_req_t mmc_uart_data_p, mmc_sdcard_data_p;
   wishbone_pkg::bus_rsp_t uart_mmc_data_p, sdcard_mmc_data_p;
 
@@ -874,71 +730,83 @@ assign rvfi_csr_minstret_wdata = '0;
     .m_req (mmc_sdcard_data_p), .m_rsp (sdcard_mmc_data_p)
   );
 
+  // The 16550 console is the board's USB-UART (HPS UART0 pins, lent through
+  // LoanIO once the ARM hands them over with hps_gp_out[1]). CTS holds
+  // output until then, so nothing is lost before the handoff; SW[0] up
+  // releases it for a JTAG UART-only setup. Every character is also mirrored
+  // to the JTAG UART, and input is accepted from either.
+  logic console_tx_valid, console_rx_valid, console_rx_ready;
+  logic [7:0] console_tx_data, console_rx_data;
+  logic uart_txd, uart_rxd, uart_cts, uart_rts_unused, uart_gnd_unused;
+
   uart uart (
     .clk(periph_clk),
     .rst(periph_rst),
     .IRQ(uart_irq_p),
-    .GND(GPIO_0_01),
-    .TXD(GPIO_0_05),
-    .RXD(GPIO_0_03),
-    .CTS(GPIO_0_07),
-    .RTS(GPIO_0_09),
+    .GND(uart_gnd_unused),
+    .TXD(uart_txd),
+    .RXD(uart_rxd),
+    .CTS(uart_cts),
+    .RTS(uart_rts_unused),
+    .aux_tx_valid(console_tx_valid),
+    .aux_tx_data(console_tx_data),
+    .aux_rx_valid(console_rx_valid),
+    .aux_rx_data(console_rx_data),
+    .aux_rx_ready(console_rx_ready),
     .bus_req(mmc_uart_data_p),
     .bus_rsp(uart_mmc_data_p),
     .ras_error(uart_ras_error_p)
   );
-  
-  waveshare_tft_touch_shield shield (
-    .core_clk(clk),
-    .core_rst(rst),
-    .framebuffer_req(framebuffer_req),
-    .framebuffer_rsp(framebuffer_rsp),
-    .framebuffer_clean_start(framebuffer_clean_start),
-    .framebuffer_clean_done(framebuffer_clean_done),
-    .framebuffer_clean_first(framebuffer_clean_first),
-    .framebuffer_clean_last(framebuffer_clean_last),
-    .clk (periph_clk),
-    .rst (periph_rst),
-  
-    .arst (arst),
-  
-    .ADC_CONVST      (ADC_CONVST),     
-    .ADC_SCK         (ADC_SCK),        
-    .ADC_SDI         (ADC_SDI),        
-    .ADC_SDO         (ADC_SDO),        
-                                      
-    .ARDUINO_IO_00   (ARDUINO_IO_00),
-    .ARDUINO_IO_01   (ARDUINO_IO_01),
-    .ARDUINO_IO_02   (ARDUINO_IO_02),
-    .ARDUINO_IO_03   (ARDUINO_IO_03),
-    .ARDUINO_IO_04   (ARDUINO_IO_04),
-    .ARDUINO_IO_05   (ARDUINO_IO_05),
-    .ARDUINO_IO_06   (ARDUINO_IO_06),
-    .ARDUINO_IO_07   (ARDUINO_IO_07),
-    .ARDUINO_IO_08   (ARDUINO_IO_08),
-    .ARDUINO_IO_09   (ARDUINO_IO_09),
-    .ARDUINO_IO_10   (ARDUINO_IO_10),
-    .ARDUINO_IO_11   (ARDUINO_IO_11),
-    .ARDUINO_IO_12   (ARDUINO_IO_12),
-    .ARDUINO_IO_13   (ARDUINO_IO_13),
-    .ARDUINO_IO_14   (ARDUINO_IO_14),
-    .ARDUINO_IO_15   (ARDUINO_IO_15),
-    .ARDUINO_RESET_N (ARDUINO_RESET_N),
-  
-    .touchpad_data_flat_i              ('0),
-    .touchpad_data_flat_o              (),
-    .display_data_flat_i               (mmc_display_data),
-    .display_data_flat_o               (display_mmc_data),
-    .displaybuff_data_flat_i           ('0),
-    .displaybuff_data_flat_o           (),
-    .consolebuff_data_flat_i           ('0),
-    .consolebuff_data_flat_o           (),
-                                                                   
-    .sdcard_data_flat_i                 (mmc_sdcard_data_p),  
-    .sdcard_data_flat_o                 (sdcard_mmc_data_p),
-    .sdcard_ras_error                   (sdcard_ras_error_p)
+
+`ifdef SIM
+  logic uart_txd_unused;
+  assign uart_txd_unused = uart_txd;
+  assign uart_rxd = 1'b1;
+  assign uart_cts = 1'b1;
+  assign sim_console_tx_valid = console_tx_valid;
+  assign sim_console_tx_data = console_tx_data;
+  assign console_rx_valid = sim_console_rx_valid;
+  assign console_rx_data = sim_console_rx_data;
+  assign sim_console_rx_ready = console_rx_ready;
+`else
+  jtag_uart jtag_uart (
+    .clk(periph_clk),
+    .rst(periph_rst),
+    .tx_valid(console_tx_valid),
+    .tx_data(console_tx_data),
+    .rx_valid(console_rx_valid),
+    .rx_data(console_rx_data),
+    .rx_ready(console_rx_ready)
   );
-  
+`endif
+
+  // Native 4-bit SD host on the onboard microSD slot. On the board the slot's
+  // pins belong to the HPS until its U-Boot hands them over (hps_gp_out[0]).
+  logic sd_grant, sd_clk, sd_clk_oe, sd_cmd_out, sd_cmd_oe, sd_cmd_in;
+  logic [3:0] sd_dat_out, sd_dat_oe, sd_dat_in;
+
+  sd_host sdcard (
+    .clk(periph_clk), .rst(periph_rst), .grant(sd_grant),
+    .bus_req(mmc_sdcard_data_p), .bus_rsp(sdcard_mmc_data_p),
+    .ras_error(sdcard_ras_error_p),
+    .sd_clk(sd_clk), .sd_clk_oe(sd_clk_oe),
+    .cmd_out(sd_cmd_out), .cmd_oe(sd_cmd_oe), .cmd_in(sd_cmd_in),
+    .dat_out(sd_dat_out), .dat_oe(sd_dat_oe), .dat_in(sd_dat_in)
+  );
+
+`ifdef SIM
+  logic sd_clk_oe_unused;
+  assign sd_grant = 1'b1;
+  assign sd_clk_oe_unused = sd_clk_oe;
+  assign SD_CLK = sd_clk;
+  assign SD_CMD_OUT = sd_cmd_out;
+  assign SD_CMD_OE = sd_cmd_oe;
+  assign sd_cmd_in = SD_CMD_IN;
+  assign SD_DAT_OUT = sd_dat_out;
+  assign SD_DAT_OE = sd_dat_oe;
+  assign sd_dat_in = SD_DAT_IN;
+`endif
+
   debug #(.SIZE(7)) debug (
     .clk         (clk),
     .rst         (rst),
@@ -951,10 +819,49 @@ assign rvfi_csr_minstret_wdata = '0;
   );
   
   `ifndef SIM
+  logic [66:0] hps_loan_in, hps_loan_out, hps_loan_oe;
+  logic [31:0] hps_gp_in, hps_gp_out;
+
+  localparam int SD_CMD = 36, SD_D0 = 38, SD_D1 = 39, SD_CLK = 45, SD_D2 = 46, SD_D3 = 47;
+  localparam int UART_RX = 49, UART_TX = 50;
+  logic console_grant, console_sw;
+
+  bit_sync sd_grant_sync (.clk(periph_clk), .d(hps_gp_out[0]), .q(sd_grant));
+  bit_sync console_grant_sync (.clk(periph_clk), .d(hps_gp_out[1]), .q(console_grant));
+  bit_sync console_sw_sync (.clk(periph_clk), .d(SW[0]), .q(console_sw));
+  assign uart_cts = console_grant || console_sw;
+  assign uart_rxd = !console_grant || hps_loan_in[UART_RX];
+  assign sd_cmd_in = hps_loan_in[SD_CMD];
+  assign sd_dat_in = {hps_loan_in[SD_D3], hps_loan_in[SD_D2], hps_loan_in[SD_D1], hps_loan_in[SD_D0]};
+  always_comb begin
+    hps_loan_out = '0;
+    hps_loan_oe = '0;
+    hps_loan_out[UART_TX] = uart_txd;
+    hps_loan_oe[UART_TX] = console_grant;
+    hps_loan_out[SD_CLK] = sd_clk;
+    hps_loan_oe[SD_CLK] = sd_clk_oe;
+    hps_loan_out[SD_CMD] = sd_cmd_out;
+    hps_loan_oe[SD_CMD] = sd_cmd_oe;
+    {hps_loan_out[SD_D3], hps_loan_out[SD_D2], hps_loan_out[SD_D1], hps_loan_out[SD_D0]} = sd_dat_out;
+    {hps_loan_oe[SD_D3], hps_loan_oe[SD_D2], hps_loan_oe[SD_D1], hps_loan_oe[SD_D0]} = sd_dat_oe;
+  end
+  // Read back by the HPS: "SD" signature and the grants as seen by the FPGA.
+  assign hps_gp_in = {16'h5344, 14'b0, console_grant, sd_grant};
+
   soc_system u0 (
     //Clock&Reset
     .clk_clk                               ( FPGA_CLK1_50 ),                               //                            clk.clk
     .ddr3_clk_clk                          ( DDR3_CLK ),                             //                    clk_ddr3.clk
+    .hps_io_hps_io_gpio_inst_LOANIO36 (HPS_SD_CMD),
+    .hps_io_hps_io_gpio_inst_LOANIO38 (HPS_SD_DAT[0]),
+    .hps_io_hps_io_gpio_inst_LOANIO39 (HPS_SD_DAT[1]),
+    .hps_io_hps_io_gpio_inst_LOANIO45 (HPS_SD_CLK),
+    .hps_io_hps_io_gpio_inst_LOANIO46 (HPS_SD_DAT[2]),
+    .hps_io_hps_io_gpio_inst_LOANIO47 (HPS_SD_DAT[3]),
+    .hps_io_hps_io_gpio_inst_LOANIO49 (HPS_UART_RX),
+    .hps_io_hps_io_gpio_inst_LOANIO50 (HPS_UART_TX),
+    .hps_gp_gp_in (hps_gp_in), .hps_gp_gp_out (hps_gp_out),
+    .hps_loan_in (hps_loan_in), .hps_loan_out (hps_loan_out), .hps_loan_oe (hps_loan_oe),
     
     //HPS ddr3
     .memory_mem_a                          ( HPS_DDR3_ADDR),                       //                memory.mem_a

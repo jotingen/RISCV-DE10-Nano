@@ -9,7 +9,13 @@ from tool_env import setup_tool_path
 
 SECTOR_SIZE = 512
 IMAGE_OFFSET = 0x100 * SECTOR_SIZE
-FIRST_PARTITION = 0x4000 * SECTOR_SIZE
+# DE10-Nano card layout: raw RISC-V U-Boot below 1 MiB, the HPS 0xA2 partition
+# (preloader + ARM U-Boot) at 1 MiB as MBR entry 2, FAT32 after it as MBR entry 1
+# (where Terasic's ARM U-Boot looks), then optional ext4.
+RAW_LIMIT = 0x800 * SECTOR_SIZE
+HPS_PARTITION = RAW_LIMIT
+HPS_PARTITION_SIZE = 8 * 1024 * 1024
+FAT_PARTITION = HPS_PARTITION + HPS_PARTITION_SIZE
 HEADER = struct.Struct(">7I4B32s")
 DDR_BASE = 0x10000000
 DDR_END = 0x14000000
@@ -28,7 +34,7 @@ def main():
     args = parser.parse_args()
     load = args.load
     entry = load if args.entry is None else args.entry
-    max_size = FIRST_PARTITION - IMAGE_OFFSET - HEADER.size
+    max_size = RAW_LIMIT - IMAGE_OFFSET - HEADER.size
     try:
         with args.program.open("rb") as program:
             payload = program.read(max_size + 1)

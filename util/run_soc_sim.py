@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from make_sd_boot_image import DDR_BASE, DDR_END, FIRST_PARTITION
+from make_sd_boot_image import DDR_BASE, DDR_END, FAT_PARTITION
 from make_uboot_sd import BOOT_SCRIPT_ADDR, PROGRAM_NAME, build_image, write_program_boot_script
 from tool_env import setup_tool_path
 
@@ -23,7 +23,7 @@ def boot_cache_path(simulator, card):
     key.update(card.stat().st_size.to_bytes(8, "big"))
     with card.open("rb") as image:
         # Nothing in the FAT partition has been read at the checkpoint.
-        key.update(image.read(FIRST_PARTITION))
+        key.update(image.read(FAT_PARTITION))
     return simulator.with_name(f"boot-{key.hexdigest()}.state")
 
 
@@ -46,7 +46,7 @@ def main():
     boot.add_argument("--preloaded", action="store_true", help="load the binary directly into DDR3 and skip U-Boot")
     parser.add_argument("--boot-rom", type=Path, help="override the on-chip boot binary for --preloaded")
     parser.add_argument("--profile", type=Path, metavar="JSON", help="save core profiling counters to this file")
-    parser.add_argument("--nodisplay", action="store_true", help="run without the Waveshare TFT window (shown by default on Windows)")
+    parser.add_argument("--nodisplay", action="store_true", help="run without the HDMI display window (shown by default on Windows)")
     parser.add_argument("--simulator", type=Path, help="simulator executable (default build/soc-sim/soc_sim; see build_soc_sim.py --out)")
     args = parser.parse_args()
     if args.cycles is not None and args.cycles < 1:

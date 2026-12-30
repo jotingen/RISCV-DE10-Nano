@@ -323,6 +323,9 @@
    type="avalon"
    dir="end" />
  <interface name="memory" internal="ddr3.memory" type="conduit" dir="end" />
+ <interface name="hps_io" internal="ddr3.hps_0_hps_io" type="conduit" dir="end" />
+ <interface name="hps_gp" internal="ddr3.hps_gp" type="conduit" dir="end" />
+ <interface name="hps_loan" internal="ddr3.hps_loan" type="conduit" dir="end" />
  <module name="clk_50" kind="clock_source" version="20.1" enabled="1">
   <parameter name="clockFrequency" value="50000000" />
   <parameter name="clockFrequencyKnown" value="true" />

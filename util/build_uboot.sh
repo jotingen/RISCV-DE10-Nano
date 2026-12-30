@@ -44,25 +44,13 @@ insert_after "$src/arch/riscv/Kconfig" '# board-specific options below' \
     'source "board/riscv-de10-nano/Kconfig"'
 insert_after "$src/arch/riscv/dts/Makefile" '# SPDX-License-Identifier: GPL-2.0+' \
     'dtb-$(CONFIG_TARGET_RISCV_DE10_NANO) += riscv-de10-nano.dtb'
-# The SoC's SD engine speaks SPI mode but is not a generic SPI bus, so
-# use the MMC core's SPI-mode protocol without the mmc_spi bus driver.
+# Earlier versions of this script forced U-Boot's SPI-mode MMC protocol on for
+# this board; the native-mode host needs it off, so undo that in reused trees.
 spi_guard='#if defined(CONFIG_MMC_SPI) || defined(CONFIG_TARGET_RISCV_DE10_NANO)'
-if ! grep -Fxq "$spi_guard" "$src/include/mmc.h"; then
-    awk -v guard="$spi_guard" '
-      $0 == "#ifdef CONFIG_MMC_SPI" { held = $0; next }
-      held != "" {
-          if ($0 ~ /^#define mmc_host_is_spi\(mmc\)/) { print guard; done = 1 } else print held
-          held = ""
-      }
-      { print }
-      END { if (!done) exit 1 }
-    ' "$src/include/mmc.h" > "$src/include/mmc.h.de10-tmp" || {
-        echo "U-Boot integration point missing in include/mmc.h" >&2
-        exit 1
-    }
-    mv "$src/include/mmc.h.de10-tmp" "$src/include/mmc.h"
+if grep -Fxq "$spi_guard" "$src/include/mmc.h"; then
+    sed -i "s/^#if defined(CONFIG_MMC_SPI) || defined(CONFIG_TARGET_RISCV_DE10_NANO)\$/#ifdef CONFIG_MMC_SPI/" \
+        "$src/include/mmc.h"
 fi
-
 make_args=(CROSS_COMPILE="$cross" RISCV_MARCH=rv32imac_zicsr_zifencei)
 if [[ -n ${UBOOT_LD:-} ]]; then
     make_args+=(LD="$UBOOT_LD")

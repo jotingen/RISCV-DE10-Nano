@@ -7,238 +7,93 @@
 
 #include "font8x8_basic.h"
 
-#define DISPLAY_NOOP    (*((volatile uint32_t *) (0xC2000000)))
-#define DISPLAY_CMD     (*((volatile uint32_t *) (0xC2000004)))
-#define DISPLAY_DATA    (*((volatile uint32_t *) (0xC2000008)))
-#define DISPLAY_BUFF    (*((volatile uint32_t *) (0xC3000000)))  
+#define HDMI_CTRL       REG32(0xC2000000)
+#define HDMI_STATUS     REG32(0xC2000004)
+#define HDMI_FRONT      REG32(0xC2000008)
+#define HDMI_FLIP       REG32(0xC200000C)
+#define HDMI_SIZE       REG32(0xC2000010)
+#define HDMI_STRIDE     REG32(0xC2000014)
+#define HDMI_FRAMES     REG32(0xC2000018)
+#define HDMI_BORDER     REG32(0xC200001C)
 
-#define FB_STATUS       REG32(0xC2000000)
-#define FB_SCK_HALF     REG32(0xC200000C)
-#define FB_BASE         REG32(0xC2000010)
-#define FB_STRIDE       REG32(0xC2000014)
-#define FB_FORMAT       REG32(0xC2000018)
-#define FB_XY           REG32(0xC200001C)
-#define FB_WH           REG32(0xC2000020)
-#define FB_PRESENT      REG32(0xC2000024)
-#define FB_BUSY         1u
-#define FB_ERROR        2u
+#define HDMI_CTRL_ENABLE  1u
+#define HDMI_CTRL_XRGB    2u
+#define HDMI_CTRL_2X      4u
 
-
-#define DISPLAY_WAIT_DELAY 1 //TODO was 120
+#define DDR3_BASE       0x10000000u
+#define DDR3_END        0x14000000u
 
 #ifndef SIMULATION
-  #define DISPLAY_HEIGHT    320
-  #define DISPLAY_WIDTH    480
+  #define DISPLAY_HEIGHT    240
+  #define DISPLAY_WIDTH     320
 #else
   #define DISPLAY_HEIGHT    16
-  #define DISPLAY_WIDTH    24
+  #define DISPLAY_WIDTH     24
 #endif
 
 #define CONSOLE_ROWS    DISPLAY_HEIGHT/8
 #define CONSOLE_COLS    DISPLAY_WIDTH/8
 
-#define DISPLAY_CMD_DISPON   0x29
-#define DISPLAY_CMD_SLEEPOUT 0x11
-#define DISPLAY_CMD_RAMWR    0x2C
-
 static volatile display_pixel_t * const display_buffer = (volatile display_pixel_t *) 0x10001000;
 static volatile uint32_t * const console_buffer = (volatile uint32_t *) 0x10080000;
+// display_write() composes into these in turn, so the one being shown is never redrawn.
+static volatile display_pixel_t * const compose_buffer[2] = {
+  (volatile display_pixel_t *) 0x10100000, (volatile display_pixel_t *) 0x10140000 };
+static unsigned compose_next;
+
+static uint16_t cfg_height;
+static uint16_t cfg_stride;
 
 uint8_t console_buffer_disabled = 0;
 console_index_t curser_index = { 0, 0};
 
-void display_on(void) {
-  uint64_t timestamp;
-  #ifndef NO_UART
-    console_puts("Entering display_on...\n");
-  #endif
-
-  #ifndef SIMULATION
-    timestamp = get_time();
-    while(get_time()-timestamp < DISPLAY_WAIT_DELAY) {}
-  #endif
-
-  #ifndef NO_UART
-    console_puts("Sending initialization settings...\n");
-  #endif
-  display_init();
-
-  #ifndef NO_UART
-    console_puts("Sending SLEEPOUT on...\n");
-  #endif
-  DISPLAY_CMD = DISPLAY_CMD_SLEEPOUT; // SLPOUT (11h): Sleep Out
-
-  #ifndef SIMULATION
-    timestamp = get_time();
-    while(get_time()-timestamp < DISPLAY_WAIT_DELAY) {}
-  #endif
-
-  #ifndef NO_UART
-    console_puts("Sending DISPON...\n");
-  #endif
-  DISPLAY_CMD = DISPLAY_CMD_DISPON;
-
-  #ifndef SIMULATION
-    timestamp = get_time();
-    while(get_time()-timestamp < DISPLAY_WAIT_DELAY) {}
-  #endif
-
-  #ifndef NO_UART
-    console_puts("Leaving display_on...\n");
-  #endif
-
-  return;
-}
-
-void display_init(void) {
-  DISPLAY_CMD  = 0xC0; //Power Control 1
-  DISPLAY_DATA = 0x19; //VREG1OUT POSITIVE
-  DISPLAY_DATA = 0x1A; //VREG2OUT NEGATIVE
-
-  DISPLAY_CMD  = 0xC1;
-  DISPLAY_DATA = 0x45;//VGH,VGL    VGH>=14V.
-  DISPLAY_DATA = 0x00;
-
-  DISPLAY_CMD  = 0xC2;//Normal mode, increase can change the display quality, while increasing power consumption
-  DISPLAY_DATA = 0x33;
-
-  DISPLAY_CMD  = 0XC5;
-  DISPLAY_DATA = 0x00;
-  DISPLAY_DATA = 0x28;//VCM_REG[7:0]. <=0X80.
-
-  DISPLAY_CMD  = 0xB1;//Sets the frame frequency of full color normal mode
-  DISPLAY_DATA = 0xA0;//0XB0 =70HZ, <=0XB0.0xA0=62HZ
-  DISPLAY_DATA = 0x11;
-
-  DISPLAY_CMD  = 0xB4;
-  DISPLAY_DATA = 0x02; //2 DOT FRAME MODE,F<=70HZ.
-
-  DISPLAY_CMD  = 0xB6;//
-  DISPLAY_DATA = 0x00;
-  DISPLAY_DATA = 0x42;//0 GS SS SM ISC[3:0];
-  DISPLAY_DATA = 0x3B;
-
-  DISPLAY_CMD  = 0xB7;
-  DISPLAY_DATA = 0x07;
-
-  DISPLAY_CMD  = 0xE0;
-  DISPLAY_DATA = 0x1F;
-  DISPLAY_DATA = 0x25;
-  DISPLAY_DATA = 0x22;
-  DISPLAY_DATA = 0x0B;
-  DISPLAY_DATA = 0x06;
-  DISPLAY_DATA = 0x0A;
-  DISPLAY_DATA = 0x4E;
-  DISPLAY_DATA = 0xC6;
-  DISPLAY_DATA = 0x39;
-  DISPLAY_DATA = 0x00;
-  DISPLAY_DATA = 0x00;
-  DISPLAY_DATA = 0x00;
-  DISPLAY_DATA = 0x00;
-  DISPLAY_DATA = 0x00;
-  DISPLAY_DATA = 0x00;
-
-  DISPLAY_CMD  = 0XE1;
-  DISPLAY_DATA = 0x1F;
-  DISPLAY_DATA = 0x3F;
-  DISPLAY_DATA = 0x3F;
-  DISPLAY_DATA = 0x0F;
-  DISPLAY_DATA = 0x1F;
-  DISPLAY_DATA = 0x0F;
-  DISPLAY_DATA = 0x46;
-  DISPLAY_DATA = 0x49;
-  DISPLAY_DATA = 0x31;
-  DISPLAY_DATA = 0x05;
-  DISPLAY_DATA = 0x09;
-  DISPLAY_DATA = 0x03;
-  DISPLAY_DATA = 0x1C;
-  DISPLAY_DATA = 0x1A;
-  DISPLAY_DATA = 0x00;
-
-  DISPLAY_CMD  = 0XF1;
-  DISPLAY_DATA = 0x36;
-  DISPLAY_DATA = 0x04;
-  DISPLAY_DATA = 0x00;
-  DISPLAY_DATA = 0x3C;
-  DISPLAY_DATA = 0x0F;
-  DISPLAY_DATA = 0x0F;
-  DISPLAY_DATA = 0xA4;
-  DISPLAY_DATA = 0x02;
-
-  DISPLAY_CMD  = 0XF2;
-  DISPLAY_DATA = 0x18;
-  DISPLAY_DATA = 0xA3;
-  DISPLAY_DATA = 0x12;
-  DISPLAY_DATA = 0x02;
-  DISPLAY_DATA = 0x32;
-  DISPLAY_DATA = 0x12;
-  DISPLAY_DATA = 0xFF;
-  DISPLAY_DATA = 0x32;
-  DISPLAY_DATA = 0x00;
-
-  DISPLAY_CMD  = 0XF4;
-  DISPLAY_DATA = 0x40;
-  DISPLAY_DATA = 0x00;
-  DISPLAY_DATA = 0x08;
-  DISPLAY_DATA = 0x91;
-  DISPLAY_DATA = 0x04;
-
-  DISPLAY_CMD  = 0XF8;
-  DISPLAY_DATA = 0x21;
-  DISPLAY_DATA = 0x04;
-
-  DISPLAY_CMD  = 0X3A;//Set Interface Pixel Format
-  DISPLAY_DATA = 0x55;
-
-  //Set scan direction, U2D,L2R
-  DISPLAY_CMD  = 0XB6;
-  DISPLAY_DATA = 0x00;
-  DISPLAY_DATA = 0x22;
-  DISPLAY_CMD  = 0X36;
-  DISPLAY_DATA = 0x08;
-}
-
-void framebuffer_init(void) {
-  uint32_t start = CLINT_MTIME_LO;
-  while ((uint32_t)(CLINT_MTIME_LO - start) < 6000000u) {}
-  display_init();
-  DISPLAY_CMD = 0x36;
-  DISPLAY_DATA = 0x28; // Landscape, BGR panel order.
-  DISPLAY_CMD = DISPLAY_CMD_SLEEPOUT;
-  framebuffer_wait();
-  start = CLINT_MTIME_LO;
-  while ((uint32_t)(CLINT_MTIME_LO - start) < 6000000u) {}
-  DISPLAY_CMD = DISPLAY_CMD_DISPON;
-  framebuffer_wait();
-}
-
-int framebuffer_submit(const void *buffer, uint16_t stride, framebuffer_format_t format,
-                       uint16_t x, uint16_t y, uint16_t width, uint16_t height) {
-  uintptr_t base = (uintptr_t)buffer;
-  unsigned row_bytes = format == FRAMEBUFFER_RGB565 ? 960u : 1920u;
-  if ((format != FRAMEBUFFER_RGB565 && format != FRAMEBUFFER_XRGB8888) ||
-      (FB_STATUS & FB_BUSY) || (base & 15) || base < 0x10000000u || base >= 0x14000000u ||
-      stride < row_bytes || (stride & 3) ||
-      319u * stride + row_bytes > 0x14000000u - base ||
-      x >= 480 || y >= 320 || !width || width > 480 - x || !height || height > 320 - y)
+int display_configure(display_format_t format, int scale2x, uint16_t width,
+                      uint16_t height, uint16_t stride, uint32_t border) {
+  const unsigned bpp = format == DISPLAY_XRGB8888 ? 4 : 2;
+  const unsigned scale = scale2x ? 2 : 1;
+  if (!width || !height || width % (16 / bpp) || stride % 16 || stride < width * bpp ||
+      width * scale > DISPLAY_HDMI_WIDTH || height * scale > DISPLAY_HDMI_HEIGHT)
     return -1;
-
-  FB_BASE = base;
-  FB_STRIDE = stride;
-  FB_FORMAT = format;
-  FB_XY = (uint32_t)y << 16 | x;
-  FB_WH = (uint32_t)height << 16 | width;
-  __asm__ volatile ("fence iorw, iorw" ::: "memory");
-  FB_PRESENT = 1;
+  HDMI_SIZE = (uint32_t)height << 16 | width;
+  HDMI_STRIDE = stride;
+  HDMI_BORDER = border;
+  HDMI_CTRL = HDMI_CTRL_ENABLE | (format == DISPLAY_XRGB8888 ? HDMI_CTRL_XRGB : 0) |
+              (scale2x ? HDMI_CTRL_2X : 0);
+  cfg_height = height;
+  cfg_stride = stride;
   return 0;
 }
 
-int framebuffer_wait(void) {
-  uint32_t status;
-  do {
-    status = FB_STATUS;
-  } while (status & FB_BUSY);
-  return status & FB_ERROR ? -1 : 0;
+int display_flip(const void *buffer) {
+  const uintptr_t base = (uintptr_t)buffer;
+  if ((base & 15) || base < DDR3_BASE || base >= DDR3_END ||
+      (uint32_t)cfg_height * cfg_stride > DDR3_END - base)
+    return -1;
+  display_wait_flip();
+  __asm__ volatile ("fence iorw, iorw" ::: "memory");
+  HDMI_FLIP = base;
+  return 0;
+}
+
+void display_wait_flip(void) {
+  while (HDMI_STATUS & 1u) {}
+}
+
+uint32_t display_frames(void) {
+  return HDMI_FRAMES;
+}
+
+void display_wait_vblank(void) {
+  const uint32_t frame = HDMI_FRAMES;
+  while (HDMI_FRAMES == frame) {}
+}
+
+void display_on(void) {
+  display_configure(DISPLAY_RGB565, 1, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+                    DISPLAY_WIDTH * sizeof(display_pixel_t), 0);
+  for (unsigned i = 0; i < DISPLAY_WIDTH * DISPLAY_HEIGHT; ++i)
+    display_buffer[i] = PXL_BLACK;
+  display_write();
 }
 
        uint32_t display_height(void) {
@@ -258,39 +113,21 @@ int framebuffer_wait(void) {
   return display_buffer[y*DISPLAY_WIDTH+x];
 }
 
-
-       void     display_write_start(void) {
-  //Screen prints top to bottom, right to left
-  DISPLAY_CMD = DISPLAY_CMD_RAMWR; //  RAMWR (2Ch): Memory Write 
-  return;
-}
-
-       void     display_write_pixel(display_pixel_t pixel) {
-  DISPLAY_DATA = *(uint32_t*)&pixel;
-  return;
-}
-
        void display_write(void) {
-  display_write_start();
-  display_pixel_t pixel;
-  for(int x = 0; x < DISPLAY_WIDTH; x++) {
-    for(int y = 0; y < DISPLAY_HEIGHT; y++) {
-      int consoleX = x/8;
-      int consoleY = y/8;
-      int charX = x%8;
-      int charY = y%8;
-      uint8_t char_set = font8x8_basic[console_buffer[(DISPLAY_HEIGHT/8-1-consoleY)*CONSOLE_COLS+consoleX]][7-charY] & (1 << charX);
-      if(char_set) {
-        pixel = PXL_WHITE;
-      } else {
-        pixel = dispbuff_read_pixel(y,x);
-      }
-      display_write_pixel(pixel);
+  volatile display_pixel_t *out = compose_buffer[compose_next];
+  compose_next ^= 1;
+  // Wait until the previous flip has latched so `out` is no longer on screen.
+  display_wait_flip();
+  for(int y = 0; y < DISPLAY_HEIGHT; y++) {
+    for(int x = 0; x < DISPLAY_WIDTH; x++) {
+      uint8_t ch = console_buffer[(y/8)*CONSOLE_COLS+x/8];
+      int lit = font8x8_basic[ch & 0x7F][y%8] & (1 << (x%8));
+      out[y*DISPLAY_WIDTH+x] = lit ? PXL_WHITE : dispbuff_read_pixel(y,x);
     }
   }
+  display_flip((const void *)out);
   return;
 }
-
 struct console_index_t console_curser(void) {
   return curser_index;
 }

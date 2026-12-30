@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ili9486_panel.h"
+#include "hdmi_frame.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -9,12 +9,11 @@
 #ifdef _WIN32
 #include <windows.h>
 
-// Desktop window showing what the shield's glass would show. It runs its own
-// message loop so the simulation never waits on the UI. Window layout goes
-// through panel_rect() so board controls can be placed around the panel later.
-class TftWindow {
-    static constexpr int scale = 2, bezel = 16;
-    static constexpr unsigned pixel_count = Ili9486Panel::width * Ili9486Panel::height;
+// Desktop window showing the HDMI monitor. It runs its own message loop so the
+// simulation never waits on the UI.
+class HdmiWindow {
+    static constexpr int scale = 1, bezel = 16;
+    static constexpr unsigned pixel_count = HdmiFrame::width * HdmiFrame::height;
     CRITICAL_SECTION lock;
     std::vector<uint32_t> pixels, staging;
     HANDLE thread = nullptr, ready = nullptr;
@@ -22,13 +21,13 @@ class TftWindow {
     volatile LONG open = 0;
 
     static RECT panel_rect(const RECT& client) {
-        // Keep the panel's 3:2 aspect ratio, centered inside the bezel.
+        // Keep the monitor's 4:3 aspect ratio, centered inside the bezel.
         const LONG w = (std::max)(LONG(1), client.right - 2 * bezel);
         const LONG h = (std::max)(LONG(1), client.bottom - 2 * bezel);
-        LONG pw = w, ph = w * LONG(Ili9486Panel::height) / LONG(Ili9486Panel::width);
+        LONG pw = w, ph = w * LONG(HdmiFrame::height) / LONG(HdmiFrame::width);
         if (ph > h) {
             ph = h;
-            pw = h * LONG(Ili9486Panel::width) / LONG(Ili9486Panel::height);
+            pw = h * LONG(HdmiFrame::width) / LONG(HdmiFrame::height);
         }
         const LONG x = (client.right - pw) / 2, y = (client.bottom - ph) / 2;
         return RECT{x, y, x + pw, y + ph};
@@ -42,15 +41,15 @@ class TftWindow {
         const RECT glass = panel_rect(client);
         BITMAPINFO info{};
         info.bmiHeader.biSize = sizeof(info.bmiHeader);
-        info.bmiHeader.biWidth = Ili9486Panel::width;
-        info.bmiHeader.biHeight = -LONG(Ili9486Panel::height); // Top-down rows.
+        info.bmiHeader.biWidth = HdmiFrame::width;
+        info.bmiHeader.biHeight = -LONG(HdmiFrame::height); // Top-down rows.
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
         info.bmiHeader.biCompression = BI_RGB;
         SetStretchBltMode(dc, COLORONCOLOR);
         EnterCriticalSection(&lock);
         StretchDIBits(dc, glass.left, glass.top, glass.right - glass.left, glass.bottom - glass.top,
-                      0, 0, Ili9486Panel::width, Ili9486Panel::height, pixels.data(), &info,
+                      0, 0, HdmiFrame::width, HdmiFrame::height, pixels.data(), &info,
                       DIB_RGB_COLORS, SRCCOPY);
         LeaveCriticalSection(&lock);
         ExcludeClipRect(dc, glass.left, glass.top, glass.right, glass.bottom);
@@ -61,7 +60,7 @@ class TftWindow {
     }
 
     static LRESULT CALLBACK proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
-        auto* self = reinterpret_cast<TftWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        auto* self = reinterpret_cast<HdmiWindow*>(GetWindowLongPtrW(window, GWLP_USERDATA));
         switch (message) {
         case WM_NCCREATE:
             SetWindowLongPtrW(window, GWLP_USERDATA,
@@ -92,19 +91,19 @@ class TftWindow {
     }
 
     static DWORD WINAPI run(void* parameter) {
-        auto* self = static_cast<TftWindow*>(parameter);
+        auto* self = static_cast<HdmiWindow*>(parameter);
         const HINSTANCE instance = GetModuleHandleW(nullptr);
         WNDCLASSW type{};
         type.lpfnWndProc = proc;
         type.hInstance = instance;
         type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)); // IDC_ARROW
-        type.lpszClassName = L"De10SimTft";
+        type.lpszClassName = L"De10SimHdmi";
         RegisterClassW(&type);
         const DWORD style = WS_OVERLAPPEDWINDOW;
-        RECT size{0, 0, LONG(Ili9486Panel::width) * scale + 2 * bezel,
-                  LONG(Ili9486Panel::height) * scale + 2 * bezel};
+        RECT size{0, 0, LONG(HdmiFrame::width) * scale + 2 * bezel,
+                  LONG(HdmiFrame::height) * scale + 2 * bezel};
         AdjustWindowRect(&size, style, FALSE);
-        self->hwnd = CreateWindowExW(0, type.lpszClassName, L"Waveshare 3.5\" TFT (DE10-Nano simulator)",
+        self->hwnd = CreateWindowExW(0, type.lpszClassName, L"HDMI 640x480 (DE10-Nano simulator)",
                                      style, CW_USEDEFAULT, CW_USEDEFAULT, size.right - size.left,
                                      size.bottom - size.top, nullptr, nullptr, instance, self);
         if (self->hwnd) {
@@ -122,7 +121,7 @@ class TftWindow {
     }
 
 public:
-    TftWindow() : pixels(pixel_count, 0xffffff), staging(pixel_count) {
+    HdmiWindow() : pixels(pixel_count, 0), staging(pixel_count) {
         InitializeCriticalSection(&lock);
         ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         thread = ready ? CreateThread(nullptr, 0, run, this, 0, nullptr) : nullptr;
@@ -133,10 +132,10 @@ public:
         }
     }
 
-    TftWindow(const TftWindow&) = delete;
-    TftWindow& operator=(const TftWindow&) = delete;
+    HdmiWindow(const HdmiWindow&) = delete;
+    HdmiWindow& operator=(const HdmiWindow&) = delete;
 
-    ~TftWindow() { close(); }
+    ~HdmiWindow() { close(); }
 
 private:
     void close() {
@@ -154,8 +153,8 @@ private:
 public:
     bool is_open() const { return InterlockedCompareExchange(const_cast<volatile LONG*>(&open), 0, 0) != 0; }
 
-    void show(const Ili9486Panel& panel) {
-        panel.render(staging.data());
+    void show(const HdmiFrame& frame) {
+        std::copy(frame.pixels(), frame.pixels() + pixel_count, staging.begin());
         EnterCriticalSection(&lock);
         pixels.swap(staging);
         LeaveCriticalSection(&lock);
@@ -168,11 +167,11 @@ public:
     }
 };
 #else
-class TftWindow {
+class HdmiWindow {
 public:
-    TftWindow() { throw std::runtime_error("--display is only supported on Windows"); }
+    HdmiWindow() { throw std::runtime_error("--display is only supported on Windows"); }
     bool is_open() const { return false; }
-    void show(const Ili9486Panel&) {}
+    void show(const HdmiFrame&) {}
     void wait_closed() {}
 };
 #endif

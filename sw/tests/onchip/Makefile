@@ -17,7 +17,7 @@ all : | init  $(OBJ) $(ASSEMBLY) $(OUT) $(OUT_ASSEMBLY) $(BIN)
 
 bringup:
 	mkdir -p $(SW_OUT)/bringup
-	$(GCC) $(CCFLAGS) -o $(SW_OUT)/bringup/bringup.out $(SWDIR)/common/crt0.s 05_bringup.c $(SWDIR)/lib/led.c $(SWDIR)/lib/uart.c
+	$(GCC) $(CCFLAGS) -o $(SW_OUT)/bringup/bringup.out $(SWDIR)/common/crt0.s 05_bringup.c $(SWDIR)/lib/led.c $(SWDIR)/lib/uart.c $(SWDIR)/lib/sdcard.c
 	$(OBJCOPY) -O binary $(SW_OUT)/bringup/bringup.out $(SW_OUT)/bringup/bringup.bin
 
 init:

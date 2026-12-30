@@ -1,4 +1,4 @@
-"""Boot from SPI SD and check stdin -> UART RX -> echo firmware -> UART TX."""
+"""Boot from the native SD card and check stdin -> UART RX -> echo firmware -> UART TX."""
 
 import json
 import os
@@ -23,7 +23,7 @@ def main():
             "+boot=build/sw/bootloader/bootloader_sd.bin",
             "--cycles", "2000000",
             *(["--profile", profile] if profile is not None else []),
-        ], cwd=root, input=input_data, capture_output=True, check=True, timeout=30)
+        ], cwd=root, input=input_data, capture_output=True, check=True, timeout=180)
         if result.stdout != expected:
             raise SystemExit(f"Incorrect UART output: {result.stdout!r}; stderr: {result.stderr!r}")
 

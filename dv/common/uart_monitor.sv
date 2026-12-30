@@ -1,73 +1,23 @@
+// Collects the console byte stream (the JTAG UART on the board). q_UART[0]
+// holds the most recent byte.
 class uart_monitor;
 
   logic verbose = 1;
 
   logic  [7:0]    q_UART[$];
 
-  logic uart_state_idle;
-  logic uart_state_something;
-  logic [3:0] uart_state_timer;
-  logic [11:0] uart_buffer;
-
-  int uart_sample;
-
   function void reset();
-    uart_state_idle = '1;
-    uart_state_something  = '0;
-    uart_state_timer  = '0;
-    uart_sample = 0;
   endfunction
 
+  // Call once per peripheral clock, just after the edge.
   function void monitor(
-    input logic RTS,
-    input logic TXD
+    input logic       tx_valid,
+    input logic [7:0] tx_data
     );
-
-    uart_sample = uart_sample + 40; //Match ticks per clock for now
-    if(uart_sample%240 == 0)
-      begin
-      uart_state_idle <=        '0;
-      uart_state_something  <=  '0;
-      uart_state_timer  <=            uart_state_timer;             
-      uart_buffer <= {uart_buffer[10:0],TXD};
-      case('1)
-        uart_state_idle: begin
-                         if(TXD == '0)
-                           begin
-                           //$write(TXD);
-                           uart_state_something <= '1;
-                           end 
-                         else
-                           begin
-                           uart_state_idle <= '1;
-                           end 
-                         end
-        uart_state_something: begin
-                         // 8N1: the eighth sample after the start bit is D7,
-                         // and the current sample is the stop bit.
-                         if(uart_state_timer == 'd8)
-                           begin
-                           q_UART.push_front({uart_buffer[0],
-                                              uart_buffer[1],
-                                              uart_buffer[2],
-                                              uart_buffer[3],
-                                              uart_buffer[4],
-                                              uart_buffer[5],
-                                              uart_buffer[6],
-                                              uart_buffer[7]});
-                           $write("%c",q_UART[0]);
-                           uart_state_timer <= '0;
-                           uart_state_idle <= '1;
-                           end 
-                         else
-                           begin
-                           uart_state_timer <= uart_state_timer + 1;
-                           uart_state_something <= '1;
-                           end 
-                         end
-      endcase
-      end
-
+    if (tx_valid === 1'b1) begin
+      q_UART.push_front(tx_data);
+      $write("%c", tx_data);
+    end
   endfunction
 
 endclass

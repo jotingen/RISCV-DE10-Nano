@@ -19,6 +19,12 @@
 // with DSR and DCD held asserted. MCR.LOOP connects the transmitter to the
 // receiver and MCR outputs to the MSR inputs, holding TXD idle.
 // Receive overrun, parity and framing errors also raise RAS events.
+//
+// The aux byte stream (the JTAG UART console) shares the FIFOs: each character
+// the serial transmitter starts is also offered on aux_tx, and aux_rx bytes
+// enter the receive FIFO between serial characters, without error flags.
+// Loopback mode disconnects both directions of the aux stream; aux input is
+// held off until the divisor is programmed and DLAB is clear.
 module uart (
   input logic clk,
   input logic rst,
@@ -28,6 +34,11 @@ module uart (
   input logic CTS,
   output logic RTS,
   output logic IRQ,
+  output logic aux_tx_valid,
+  output logic [7:0] aux_tx_data,
+  input logic aux_rx_valid,
+  input logic [7:0] aux_rx_data,
+  output logic aux_rx_ready,
   input wishbone_pkg::bus_req_t bus_req,
   output wishbone_pkg::bus_rsp_t bus_rsp,
   output riscv_pkg::ras_error_t ras_error
@@ -78,7 +89,8 @@ module uart (
   logic [31:0] read_data;
   logic [7:0] wdata, reg_data, iir;
   logic thr_write, rbr_read, iir_read, lsr_read, msr_read, ier_write, fcr_write;
-  logic tx_push, tx_pop, rx_push, rx_pop, tx_reset, rx_reset;
+  logic tx_push, tx_pop, rx_push, rx_pop, tx_reset, rx_reset, rx_serial_push, rx_aux_push;
+  logic [7:0] tx_char;
   logic rx_done, rx_overrun, rx_framing, rx_break, rx_timeout;
 
   // The board bus puts the lowest-addressed byte, the register, in lane 3.
@@ -116,7 +128,17 @@ module uart (
   assign rx_framing = rx_done && !rx_sync;
   assign rx_parity_bad = lcr[3] && rx_parity != parity(rx_byte);
   assign rx_break = rx_framing && rx_byte == 0 && !(lcr[3] && rx_parity);
-  assign rx_push = rx_done && !rx_overrun;
+  assign rx_serial_push = rx_done && !rx_overrun;
+  // Like a serial sender, aux input waits until the line is configured (divisor set,
+  // DLAB clear), so bytes are not lost to the FIFO reset during setup.
+  assign aux_rx_ready = !loopback && !rx_done && !rx_reset && rx_count != FIFO_FULL &&
+                        divisor != 0 && !lcr[7];
+  assign rx_aux_push = aux_rx_valid && aux_rx_ready;
+  assign rx_push = rx_serial_push || rx_aux_push;
+
+  assign tx_char = tx_fifo[tx_rd] & (8'hFF >> (2'd3 - lcr[1:0]));
+  assign aux_tx_valid = tx_pop && !loopback;
+  assign aux_tx_data = tx_char;
 
   // Frame format from LCR: 5-8 data bits, optional parity, 1 or 2 stop bits.
   assign data_last = {1'b1, lcr[1:0]};
@@ -267,8 +289,8 @@ module uart (
       if (tx_reset) {tx_rd, tx_wr, tx_count} <= '0;
 
       if (rx_push) begin
-        rx_fifo[rx_wr] <= rx_byte;
-        rx_flags[rx_wr] <= {rx_break, rx_framing, rx_parity_bad};
+        rx_fifo[rx_wr] <= rx_serial_push ? rx_byte : aux_rx_data;
+        rx_flags[rx_wr] <= rx_serial_push ? {rx_break, rx_framing, rx_parity_bad} : 3'b0;
         rx_wr <= rx_wr + 1'b1;
       end
       if (rx_pop) rx_rd <= rx_rd + 1'b1;
@@ -298,7 +320,7 @@ module uart (
       tx_byte <= '0;
     end else if (tx_state == IDLE) begin
       if (tx_pop) begin
-        tx_byte <= tx_fifo[tx_rd] & (8'hFF >> (2'd3 - lcr[1:0]));
+        tx_byte <= tx_char;
         tx_bit <= '0;
         tx_timer <= divisor - 1'b1;
         tx_state <= START;

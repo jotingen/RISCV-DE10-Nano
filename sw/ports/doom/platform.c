@@ -15,10 +15,11 @@
 #include "w_wad.h"
 #include "../../include/riscv.h"
 
-enum { PANEL_WIDTH = 480, PANEL_HEIGHT = 320, TICKS_PER_MS = 50000 };
-enum { LEFT = (PANEL_WIDTH - DOOMGENERIC_RESX) / 2,
-       TOP = (PANEL_HEIGHT - DOOMGENERIC_RESY) / 2 };
-static _Alignas(16) uint32_t frame[PANEL_HEIGHT][PANEL_WIDTH];
+enum { TICKS_PER_MS = 50000 };
+// I_FinishUpdate converts each frame into DG_ScreenBuffer in full, so Doom
+// draws straight into these in turn and the HDMI scanout flips between them.
+static _Alignas(16) uint32_t screens[2][DOOMGENERIC_RESY][DOOMGENERIC_RESX];
+static unsigned back;
 static uint64_t start_ticks;
 static unsigned title_frames_left;
 
@@ -35,7 +36,14 @@ static uint64_t read_ticks(void)
 void DG_Init(void)
 {
     start_ticks = read_ticks();
-    framebuffer_init();
+    free(DG_ScreenBuffer);
+    DG_ScreenBuffer = &screens[back][0][0];
+    // 320x200 doubled to 640x400, centred in 640x480.
+    if (display_configure(DISPLAY_XRGB8888, 1, DOOMGENERIC_RESX, DOOMGENERIC_RESY,
+                          sizeof(screens[0][0]), 0)) {
+        fputs("Doom: display setup failed\n", stderr);
+        exit(1);
+    }
 }
 
 // Profiling markers for engine functions that are called within their own
@@ -66,38 +74,33 @@ __attribute__((no_instrument_function)) void __cyg_profile_func_exit(void *fn, v
 }
 
 // D_Display calls I_FinishUpdate once the frame is drawn (linked with --wrap).
+// I_FinishUpdate converts the frame into the back buffer, which is on screen
+// until the previous flip latches at vertical blank, then calls DG_DrawFrame.
 void __real_I_FinishUpdate(void);
 void __wrap_I_FinishUpdate(void)
 {
     profile_mark(MARK_RENDER_END);
+    display_wait_flip();
+    profile_mark(MARK_FB_WAIT_DONE);
+    profile_mark(MARK_COPY_START);
     __real_I_FinishUpdate();
 }
 
 void DG_DrawFrame(void)
 {
     static int first = 1;
-    profile_mark(MARK_COPY_START);
-    for (unsigned y = 0; y < DOOMGENERIC_RESY; ++y)
-        memcpy(&frame[TOP + y][LEFT], DG_ScreenBuffer + y * DOOMGENERIC_RESX,
-               DOOMGENERIC_RESX * sizeof(pixel_t));
     profile_mark(MARK_COPY_END);
 
     profile_gametic(gametic);
-    int failed = framebuffer_submit(frame, sizeof(frame[0]), FRAMEBUFFER_XRGB8888,
-                                    first ? 0 : LEFT, first ? 0 : TOP,
-                                    first ? PANEL_WIDTH : DOOMGENERIC_RESX,
-                                    first ? PANEL_HEIGHT : DOOMGENERIC_RESY);
-    profile_mark(MARK_FB_SUBMITTED);
-    if (!failed) {
-        failed = framebuffer_wait();
-        profile_mark(MARK_FB_WAIT_DONE);
-    }
-    if (failed) {
-        fputs("Doom: framebuffer transfer failed\n", stderr);
+    if (display_flip(DG_ScreenBuffer)) {
+        fputs("Doom: display flip failed\n", stderr);
         exit(1);
     }
+    profile_mark(MARK_FB_SUBMITTED);
+    back ^= 1;
+    DG_ScreenBuffer = &screens[back][0][0];
     if (first) {
-        puts("Doom: first TFT frame presented");
+        puts("Doom: first HDMI frame submitted");
         first = 0;
     }
     if (title_frames_left) {

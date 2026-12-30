@@ -15,6 +15,10 @@ module de10_peripherals_tb;
   logic [1:0] key_n = '1;
   logic txd, cts = 0, rts, irq;
   riscv_pkg::ras_error_t uart_ras_error;
+  logic aux_tx_valid, aux_rx_valid, aux_rx_ready;
+  logic [7:0] aux_tx_data, aux_rx_data;
+  logic r_ena = 0, r_val, t_ena = 0, t_dav;
+  logic [7:0] r_dat, t_dat = '0;
 
   mmc_wb bus_mux (
     .clk(clk), .rst(rst),
@@ -42,7 +46,17 @@ module de10_peripherals_tb;
   uart uart_dut (
     .clk(clk), .rst(rst), .TXD(txd), .RXD(txd), .CTS(cts), .RTS(rts),
     .GND(), .IRQ(irq),
+    .aux_tx_valid(aux_tx_valid), .aux_tx_data(aux_tx_data),
+    .aux_rx_valid(aux_rx_valid), .aux_rx_data(aux_rx_data), .aux_rx_ready(aux_rx_ready),
     .bus_req(uart_req), .bus_rsp(uart_rsp), .ras_error(uart_ras_error)
+  );
+  // The JTAG UART FIFOs, with the testbench acting as the JTAG host.
+  jtag_uart_fifo #(.LOG2_DEPTH(2)) jtag_fifo (
+    .clk(clk), .rst(rst),
+    .tx_valid(aux_tx_valid), .tx_data(aux_tx_data),
+    .rx_valid(aux_rx_valid), .rx_data(aux_rx_data), .rx_ready(aux_rx_ready),
+    .r_ena(r_ena), .r_val(r_val), .r_dat(r_dat),
+    .t_ena(t_ena), .t_dat(t_dat), .t_dav(t_dav)
   );
 
   // A decode error must terminate with Err alone, never Ack together with Err.
@@ -161,7 +175,31 @@ module de10_peripherals_tb;
       assert (txd) else $fatal(1, "UART TXD active in loopback");
     end
     transfer(UART_PORT, 0, 'h14, 4'b1000, '0, 32'h6100_0000);
-    transfer(UART_PORT, 0, 'h00, 4'b1000, '0, 32'h3C00_0000);    $finish;
+    transfer(UART_PORT, 0, 'h00, 4'b1000, '0, 32'h3C00_0000);
+
+    // JTAG console: only the serially transmitted A7 was mirrored to the host
+    // (the CTS-blocked bytes were reset and loopback is not mirrored), and a
+    // host byte arrives through RBR without error flags.
+    @(negedge clk);
+    r_ena = 1;
+    @(negedge clk);
+    r_ena = 0;
+    assert (r_val && r_dat == TEST_BYTE) else $fatal(1, "JTAG UART missed the TX byte");
+    r_ena = 1;
+    @(negedge clk);
+    r_ena = 0;
+    assert (!r_val) else $fatal(1, "JTAG UART mirrored an unexpected byte");
+    transfer(UART_PORT, 1, 'h10, 4'b1000, 32'h0000_0000);
+    assert (t_dav) else $fatal(1, "JTAG UART host FIFO not ready");
+    @(negedge clk);
+    {t_ena, t_dat} = {1'b1, 8'h5C};
+    @(negedge clk);
+    t_ena = 0;
+    repeat (2) @(negedge clk);
+    transfer(UART_PORT, 0, 'h14, 4'b1000, '0, 32'h6100_0000);
+    transfer(UART_PORT, 0, 'h00, 4'b1000, '0, 32'h5C00_0000);
+    transfer(UART_PORT, 0, 'h14, 4'b1000, '0, 32'h6000_0000);
+    $finish;
   end
 
   initial begin

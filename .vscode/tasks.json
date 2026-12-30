@@ -36,11 +36,12 @@
 			"label": "Generate: Platform Designer IP (soc_system)",
 			"detail": "Regenerate the HPS/DDR3 soc_system IP from its .qsys (rewrites tracked generated files)",
 			"type": "process",
-			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus\\ip\\soc_system" },
+			"options": { "cwd": "${workspaceFolder}\\hw\\boards\\de10nano\\quartus" },
 			"command": "qsys-generate",
 			"args": [
-				"soc_system.qsys", "--synthesis=VERILOG", "--simulation=VERILOG",
-				"--output-directory=soc_system", "--family=Cyclone V", "--part=5CSEBA6U23I7"
+				"ip\\soc_system\\soc_system.qsys", "--search-path=ip/terasic_hps_ddr3/**/*,ip/hps_reset_manager/**/*,$",
+				"--synthesis=VERILOG", "--simulation=VERILOG",
+				"--output-directory=ip\\soc_system\\soc_system", "--family=Cyclone V", "--part=5CSEBA6U23I7"
 			],
 			"problemMatcher": []
 		},

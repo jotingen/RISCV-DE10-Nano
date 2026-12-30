@@ -1,23 +1,40 @@
-// (C) 2001-2020 Intel Corporation. All rights reserved.
-// Your use of Intel Corporation's design tools, logic functions and other 
+// (C) 2001-2025 Altera Corporation. All rights reserved.
+// Your use of Altera Corporation's design tools, logic functions and other 
 // software and tools, and its AMPP partner logic functions, and any output 
 // files from any of the foregoing (including device programming or simulation 
 // files), and any associated documentation or information are expressly subject 
-// to the terms and conditions of the Intel Program License Subscription 
-// Agreement, Intel FPGA IP License Agreement, or other applicable 
+// to the terms and conditions of the Altera Program License Subscription 
+// Agreement, Altera IP License Agreement, or other applicable 
 // license agreement, including, without limitation, that your use is for the 
-// sole purpose of programming logic devices manufactured by Intel and sold by 
-// Intel or its authorized distributors.  Please refer to the applicable 
+// sole purpose of programming logic devices manufactured by Altera and sold by 
+// Altera or its authorized distributors.  Please refer to the applicable 
 // agreement for further details.
 
 
 module soc_system_ddr3_hps_fpga_interfaces(
+// h2f_loan_io
+  output wire [67 - 1 : 0 ] h2f_loan_in
+ ,input wire [67 - 1 : 0 ] h2f_loan_out
+ ,input wire [67 - 1 : 0 ] h2f_loan_oe
+// loanio_gpio
+ ,input wire [29 - 1 : 0 ] loanio_gpio_loanio0_i
+ ,output wire [29 - 1 : 0 ] loanio_gpio_loanio0_oe
+ ,output wire [29 - 1 : 0 ] loanio_gpio_loanio0_o
+ ,input wire [29 - 1 : 0 ] loanio_gpio_loanio1_i
+ ,output wire [29 - 1 : 0 ] loanio_gpio_loanio1_oe
+ ,output wire [29 - 1 : 0 ] loanio_gpio_loanio1_o
+ ,input wire [9 - 1 : 0 ] loanio_gpio_loanio2_i
+ ,output wire [9 - 1 : 0 ] loanio_gpio_loanio2_oe
+ ,output wire [9 - 1 : 0 ] loanio_gpio_loanio2_o
 // h2f_reset
-  output wire [1 - 1 : 0 ] h2f_rst_n
+ ,output wire [1 - 1 : 0 ] h2f_rst_n
 // f2h_cold_reset_req
  ,input wire [1 - 1 : 0 ] f2h_cold_rst_req_n
 // f2h_warm_reset_req
  ,input wire [1 - 1 : 0 ] f2h_warm_rst_req_n
+// h2f_gp
+ ,input wire [32 - 1 : 0 ] h2f_gp_in
+ ,output wire [32 - 1 : 0 ] h2f_gp_out
 // f2h_sdram0_data
  ,input wire [28 - 1 : 0 ] f2h_sdram0_ADDRESS
  ,input wire [8 - 1 : 0 ] f2h_sdram0_BURSTCOUNT
@@ -45,6 +62,34 @@ assign f2h_sdram0_WAITREQUEST[0:0] = intermediate[0:0];
 assign intermediate[4:4] = f2h_sdram0_READ[0:0];
 assign intermediate[7:7] = f2h_sdram0_WRITE[0:0];
 assign intermediate[9:9] = f2h_sdram0_clk[0:0];
+
+cyclonev_hps_interface_loan_io loan_io_inst(
+ .loanio_in({
+    h2f_loan_in[66:0] // 66:0
+  })
+,.loanio_out({
+    h2f_loan_out[66:0] // 66:0
+  })
+,.GPIO_OUT({
+    loanio_gpio_loanio2_o[8:0] // 66:58
+   ,loanio_gpio_loanio1_o[28:0] // 57:29
+   ,loanio_gpio_loanio0_o[28:0] // 28:0
+  })
+,.GPIO_OE({
+    loanio_gpio_loanio2_oe[8:0] // 66:58
+   ,loanio_gpio_loanio1_oe[28:0] // 57:29
+   ,loanio_gpio_loanio0_oe[28:0] // 28:0
+  })
+,.GPIO_IN({
+    loanio_gpio_loanio2_i[8:0] // 66:58
+   ,loanio_gpio_loanio1_i[28:0] // 57:29
+   ,loanio_gpio_loanio0_i[28:0] // 28:0
+  })
+,.loanio_oe({
+    h2f_loan_oe[66:0] // 66:0
+  })
+);
+
 
 cyclonev_hps_interface_clocks_resets clocks_resets(
  .f2h_warm_rst_req_n({
@@ -78,6 +123,16 @@ cyclonev_hps_interface_dbg_apb debug_apb(
 cyclonev_hps_interface_tpiu_trace tpiu(
  .traceclk_ctl({
     1'b1 // 0:0
+  })
+);
+
+
+cyclonev_hps_interface_mpu_general_purpose h2f_gp(
+ .gp_in({
+    h2f_gp_in[31:0] // 31:0
+  })
+,.gp_out({
+    h2f_gp_out[31:0] // 31:0
   })
 );
 

@@ -47,6 +47,7 @@ def tool_dirs():
         dirs += _newest(str(xpacks / "xpack-mingw-w64-gcc-*" / "bin"))
         dirs += _newest(str(xpacks / "xpack-riscv-none-elf-gcc-*" / "bin"))
         dirs += _newest(str(xpacks / "srecord*" / "bin"))
+        dirs += _newest(str(xpacks / "srecord*" / "srecord-*" / "bin"))
     # mkimage/mtools installed by util/build_uboot.sh.
     dirs += [
         ROOT / "build" / "uboot" / "u-boot-2025.10" / "tools",

@@ -5,7 +5,7 @@
 #include "../lib/uart.h"
 
 #define IMAGE_LBA        0x100u
-#define FIRST_PARTITION  0x4000u
+#define RAW_LIMIT        0x800u  // the HPS A2 partition starts at 1 MiB
 #define SECTOR_SIZE      512u
 #define HEADER_SIZE      64u
 #define DDR_BASE         0x10000000u
@@ -36,14 +36,13 @@ static void report(const char *msg) {
 }
 
 int main(void) {
-  bool block_addressed;
-  if (!sdcard_init_spi(&block_addressed)) {
+  if (!sdcard_init()) {
     report("SD boot: card initialization failed\r\n");
     return 1;
   }
 
   uint32_t lba = IMAGE_LBA;
-  if (!sdcard_read_block(lba, block_addressed)) {
+  if (!sdcard_read_block(lba)) {
     report("SD boot: image header read failed\r\n");
     return 1;
   }
@@ -63,7 +62,7 @@ int main(void) {
   // U-Boot legacy image: OS=U-Boot, arch=RISC-V, type=firmware, comp=none.
   if (be32(header) != 0x27051956 || be32(header + 4) != ~crc ||
       header[28] != 17 || header[29] != 26 || header[30] != 5 || header[31] != 0 ||
-      !size || size > (FIRST_PARTITION - IMAGE_LBA) * SECTOR_SIZE - HEADER_SIZE ||
+      !size || size > (RAW_LIMIT - IMAGE_LBA) * SECTOR_SIZE - HEADER_SIZE ||
       load < DDR_BASE || load >= DDR_END || size > DDR_END - load ||
       (entry & 1) || entry < load || entry - load >= size) {
     report("SD boot: invalid U-Boot image header\r\n");
@@ -75,7 +74,7 @@ int main(void) {
   crc = UINT32_MAX;
   for (unsigned i = HEADER_SIZE; remaining; --remaining) {
     if (i == SECTOR_SIZE) {
-      if (!sdcard_read_block(++lba, block_addressed)) {
+      if (!sdcard_read_block(++lba)) {
         report("SD boot: payload read failed\r\n");
         return 1;
       }

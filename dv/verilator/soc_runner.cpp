@@ -1,7 +1,6 @@
 #include "Vtop.h"
-#include "ili9486_panel.h"
-#include "spi_sd_card.h"
-#include "tft_window.h"
+#include "hdmi_window.h"
+#include "sd_card.h"
 #include "verilated.h"
 #include "verilated_save.h"
 
@@ -228,7 +227,7 @@ class ProfileSections {
         std::string text;
         ProfileStats stats;
         uint32_t gametic = no_gametic;
-        uint64_t panel_hash = 0;
+        uint64_t display_hash = 0;
     };
     static constexpr uint32_t no_gametic = 0xffffffff;
     ProfileStats previous{};
@@ -266,11 +265,11 @@ public:
 
     // The section ends at the marker; text holds the UART line still being printed.
     // Unrecognized codes do not close a section. fb_wait_done also records a hash
-    // of the panel image, which the completed transfer has just updated.
-    void marker(const Vtop& top, unsigned code, const Ili9486Panel& panel) {
+    // of the HDMI picture, which shows the flipped buffer once the flip completes.
+    void marker(const Vtop& top, unsigned code, const HdmiFrame& frame) {
         if (!marker_name(code)) return;
         Section& section = close(top, Trigger::marker, 0, code, line);
-        if (code == fb_wait_done_marker) section.panel_hash = panel.image_hash();
+        if (code == fb_wait_done_marker) section.display_hash = frame.hash();
     }
 
     void write(std::ostream& out) const {
@@ -290,8 +289,8 @@ public:
                 if (section.marker == fb_wait_done_marker) {
                     char hash[17];
                     std::snprintf(hash, sizeof(hash), "%016llx",
-                                  static_cast<unsigned long long>(section.panel_hash));
-                    out << ",\n      \"panel_hash\": \"" << hash << '"';
+                                  static_cast<unsigned long long>(section.display_hash));
+                    out << ",\n      \"display_hash\": \"" << hash << '"';
                 }
                 if (!section.text.empty()) {
                     out << ",\n      \"uart_pending\": ";
@@ -441,95 +440,36 @@ int input_byte() {
 #endif
 }
 
-unsigned parity(unsigned byte) {
-    byte ^= byte >> 4;
-    byte ^= byte >> 2;
-    return (byte ^ (byte >> 1)) & 1;
-}
-
-// Serial frame from the 16550 line control register.
-struct UartFrame {
-    unsigned data_bits, stop_bits;
-    bool parity_enable;
-    unsigned lcr;
-
-    explicit UartFrame(unsigned lcr)
-        : data_bits(5 + (lcr & 3)), stop_bits(lcr & 4 ? 2 : 1), parity_enable(lcr & 8), lcr(lcr) {}
-    unsigned parity_bit(unsigned data) const {
-        if (lcr & 0x20) return !(lcr & 0x10); // Stick parity
-        return lcr & 0x10 ? parity(data) : !parity(data);
-    }
-    unsigned bits() const { return 1 + data_bits + parity_enable + stop_bits; }
-};
-
-// One bit lasts `divisor` peripheral clocks (see hw/rtl/periph/uart/uart.sv).
-class UartConsole {
-    uint64_t tx_sample = 0, tx_period = 0, rx_edge = 0, rx_period = 0, next_poll = 0;
-    unsigned tx_bit = 0, tx_data = 0, rx_frame = 0, rx_bit = 0, rx_bits = 0, tx_lcr = 0;
-    bool tx_active = false, rx_active = false;
+// The 16550's console byte stream (the JTAG UART on the board). Each transmitted
+// character is still paced at the programmed baud rate.
+class Console {
+    uint64_t next_poll = 0;
+    bool taking = false;
 
 public:
-    void before_rising(Vtop& top, uint64_t cycle) {
-        if (rx_active && cycle == rx_edge) {
-            if (++rx_bit == rx_bits) rx_active = false;
+    void before_rising(Vtop& top, uint64_t cycle, bool accept_input) {
+        if (!top.sim_console_rx_valid && accept_input && cycle >= next_poll) {
+            const int byte = input_byte();
+            if (byte == EOF) next_poll = cycle + 256;
             else {
-                top.GPIO_0_03 = (rx_frame >> rx_bit) & 1;
-                rx_edge += rx_period;
+                top.sim_console_rx_valid = 1;
+                top.sim_console_rx_data = uint8_t(byte);
             }
         }
-        // Wait until software has finished programming the divisor latch.
-        if (rx_active || top.GPIO_0_09 || !top.sim_uart_divisor || (top.sim_uart_lcr & 0x80) ||
-            cycle < next_poll)
-            return;
-        const int byte = input_byte();
-        if (byte == EOF) {
-            next_poll = cycle + 256;
-            return;
-        }
-        const UartFrame frame(top.sim_uart_lcr);
-        const unsigned data = unsigned(byte) & ((1u << frame.data_bits) - 1);
-        rx_frame = data << 1;
-        unsigned at = 1 + frame.data_bits;
-        if (frame.parity_enable) rx_frame |= frame.parity_bit(data) << at++;
-        rx_frame |= ((1u << frame.stop_bits) - 1) << at;
-        rx_bits = frame.bits();
-        rx_bit = 0;
-        rx_period = top.sim_uart_divisor;
-        rx_edge = cycle + rx_period;
-        rx_active = true;
-        top.GPIO_0_03 = 0;
+        // rx_ready does not depend on rx_valid, so it already holds for this edge.
+        taking = top.sim_console_rx_valid && top.sim_console_rx_ready;
     }
 
-    int after_rising(const Vtop& top, uint64_t cycle) {
-        if (!tx_active) {
-            if (top.GPIO_0_05 || !top.sim_uart_divisor) return EOF;
-            tx_period = top.sim_uart_divisor;
-            tx_sample = cycle + tx_period / 2;
-            tx_lcr = top.sim_uart_lcr;
-            tx_bit = tx_data = 0;
-            tx_active = true;
-            return EOF;
-        }
-        if (cycle != tx_sample) return EOF;
-        const UartFrame frame(tx_lcr);
-        const unsigned value = top.GPIO_0_05;
-        const unsigned parity_at = frame.data_bits + 1;
-        const unsigned stop_at = parity_at + frame.parity_enable;
-        if ((tx_bit == 0 && value) ||
-            (frame.parity_enable && tx_bit == parity_at && value != frame.parity_bit(tx_data)) ||
-            (tx_bit == stop_at && !value))
-            throw std::runtime_error("Invalid UART TX frame");
-        if (tx_bit >= 1 && tx_bit <= frame.data_bits) tx_data |= value << (tx_bit - 1);
-        if (tx_bit++ == stop_at) {
-            if (std::putchar(tx_data) == EOF || std::fflush(stdout) == EOF)
-                throw std::runtime_error("Cannot write UART output");
-            tx_active = false;
-            return tx_data;
-        } else tx_sample += tx_period;
-        return EOF;
+    int after_rising(Vtop& top) {
+        if (taking) top.sim_console_rx_valid = 0;
+        taking = false;
+        if (!top.sim_console_tx_valid) return EOF;
+        const int byte = top.sim_console_tx_data;
+        if (std::putchar(byte) == EOF || std::fflush(stdout) == EOF)
+            throw std::runtime_error("Cannot write UART output");
+        return byte;
     }
 };
-
 void load_ddr(std::vector<Line>& ddr, const std::string& path) {
     std::ifstream input(path, std::ios::binary);
     if (!input) throw std::runtime_error("Cannot open DDR3 image: " + path);
@@ -600,7 +540,7 @@ int main(int argc, char** argv) {
         if ((!save_state.empty() || !restore_state.empty()) &&
             (sd_image.empty() || custom_boot || (!save_state.empty() && !restore_state.empty())))
             throw std::runtime_error("Specify only one boot-state option, with an SD image and the default ROM");
-        SpiSdCard sd(sd_image);
+        SdCard sd(sd_image);
 #ifdef _WIN32
         // Verilator's checkpoint file descriptors use the CRT's default mode.
         if ((!save_state.empty() || !restore_state.empty()) && _set_fmode(_O_BINARY) != 0)
@@ -616,14 +556,14 @@ int main(int argc, char** argv) {
         if (!ddr_image.empty()) load_ddr(ddr, ddr_image);
         Line response{};
         bool read_pending = false;
-        UartConsole uart;
+        Console uart;
         ProfileSections sections;
         PcSamples pcs;
         Clocks clocks;
-        auto panel = std::make_unique<Ili9486Panel>();
-        std::unique_ptr<TftWindow> window;
-        if (display) window = std::make_unique<TftWindow>();
-        uint32_t shown_revision = panel->image_revision();
+        auto frame = std::make_unique<HdmiFrame>();
+        std::unique_ptr<HdmiWindow> window;
+        if (display) window = std::make_unique<HdmiWindow>();
+        uint64_t shown_revision = frame->revision();
         auto last_shown = std::chrono::steady_clock::now();
 
         auto checkpoint_io = [&](auto bytes) {
@@ -635,37 +575,38 @@ int main(int argc, char** argv) {
             field(response);
             field(read_pending);
             field(uart);
-            field(*panel);
             sd.checkpoint(field);
             bytes(ddr.data(), ddr.size() * sizeof(Line));
         };
         auto finish_periph_edge = [&] {
-            top.ARDUINO_IO_12 = sd.step(top.ARDUINO_IO_05, top.ARDUINO_IO_13, top.ARDUINO_IO_11);
-            panel->step(top.ARDUINO_IO_08, top.ARDUINO_IO_10, top.ARDUINO_IO_07,
-                        top.ARDUINO_IO_13, top.ARDUINO_IO_11);
-            const int byte = uart.after_rising(top, clocks.periph);
+            const auto lines = sd.step(top.SD_CLK, top.SD_CMD_OUT, top.SD_CMD_OE, top.SD_DAT_OUT, top.SD_DAT_OE);
+            top.SD_CMD_IN = lines.cmd;
+            top.SD_DAT_IN = lines.dat;
+            const int byte = uart.after_rising(top);
             if (top.sim_profile_enable) sections.uart_byte(top, byte);
         };
         auto refresh_window = [&](bool force) {
             const auto now = std::chrono::steady_clock::now();
-            if (panel->image_revision() == shown_revision ||
+            if (frame->revision() == shown_revision ||
                 (!force && now - last_shown < std::chrono::milliseconds(33)))
                 return;
-            window->show(*panel);
-            shown_revision = panel->image_revision();
+            window->show(*frame);
+            shown_revision = frame->revision();
             last_shown = now;
         };
         auto starting_partition_read = [&] {
-            return sd.starting_partition_read(top.ARDUINO_IO_05, top.ARDUINO_IO_13);
+            return sd.starting_partition_read(top.SD_CLK);
         };
         if (restore_state.empty()) {
             top.sim_profile_enable = !profile_path.empty() && save_state.empty();
             top.KEY = 2;
             top.SW = 0;
-            top.ARDUINO_RESET_N = 1;
-            top.ARDUINO_IO_12 = 1;
-            top.ADC_SDO = top.HDMI_TX_INT = top.HPS_DDR3_RZQ = 0;
-            top.GPIO_0_03 = top.GPIO_0_07 = 1;
+            top.SD_CMD_IN = 1;
+            top.SD_DAT_IN = 0xf;
+            top.sim_console_rx_valid = 0;
+            top.sim_console_rx_data = 0;
+            top.HDMI_TX_INT = 1;
+            top.ADC_SDO = top.HPS_DDR3_RZQ = 0;
             top.FPGA_CLK1_50 = top.FPGA_CLK2_50 = top.FPGA_CLK3_50 = top.DDR3_CLK = 0;
             top.ddr3_avl_waitrequest = top.ddr3_avl_rdata_valid = 0;
             top.eval();
@@ -709,7 +650,7 @@ int main(int argc, char** argv) {
             if (periph_rise) {
                 ++clocks.periph;
                 // Keep the shared checkpoint independent of input queued during boot.
-                if (save_state.empty()) uart.before_rising(top, clocks.periph);
+                uart.before_rising(top, clocks.periph, save_state.empty());
             }
             if (next == clocks.ddr_at) {
                 if (!top.DDR3_CLK) ddr_rising(top, ddr, response, read_pending);
@@ -728,9 +669,14 @@ int main(int argc, char** argv) {
             }
             if (next >= 200000) top.KEY = 3;
             top.eval();
+            if (core_rise && top.sim_vblank && (window || top.sim_profile_enable))
+                frame->render(DisplayRegs{top.sim_display_front, top.sim_display_ctrl,
+                                          top.sim_display_width, top.sim_display_height,
+                                          top.sim_display_stride, top.sim_display_border},
+                              ddr);
             if (core_rise && top.sim_profile_enable) {
                 if (top.sim_frame_start) sections.frame_start(top);
-                if (top.sim_marker) sections.marker(top, top.sim_marker, *panel);
+                if (top.sim_marker) sections.marker(top, top.sim_marker, *frame);
                 if (clocks.core % pc_sample_interval == 0) pcs.sample(top.sim_next_pc);
             }
             if (periph_rise) {

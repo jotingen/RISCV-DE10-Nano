@@ -52,23 +52,6 @@ set_location_assignment PIN_U9 -to ADC_CONVST
 set_location_assignment PIN_V10 -to ADC_SCK
 set_location_assignment PIN_AC4 -to ADC_SDI
 set_location_assignment PIN_AD4 -to ADC_SDO
-set_location_assignment PIN_AG13 -to ARDUINO_IO_00
-set_location_assignment PIN_AF13 -to ARDUINO_IO_01
-set_location_assignment PIN_AG10 -to ARDUINO_IO_02
-set_location_assignment PIN_AG9 -to ARDUINO_IO_03
-set_location_assignment PIN_U14 -to ARDUINO_IO_04
-set_location_assignment PIN_U13 -to ARDUINO_IO_05
-set_location_assignment PIN_AG8 -to ARDUINO_IO_06
-set_location_assignment PIN_AH8 -to ARDUINO_IO_07
-set_location_assignment PIN_AF17 -to ARDUINO_IO_08
-set_location_assignment PIN_AE15 -to ARDUINO_IO_09
-set_location_assignment PIN_AF15 -to ARDUINO_IO_10
-set_location_assignment PIN_AG16 -to ARDUINO_IO_11
-set_location_assignment PIN_AH11 -to ARDUINO_IO_12
-set_location_assignment PIN_AH12 -to ARDUINO_IO_13
-set_location_assignment PIN_AH9 -to ARDUINO_IO_14
-set_location_assignment PIN_AG11 -to ARDUINO_IO_15
-set_location_assignment PIN_AH7 -to ARDUINO_RESET_N
 set_location_assignment PIN_V11 -to FPGA_CLK1_50
 set_location_assignment PIN_Y13 -to FPGA_CLK2_50
 set_location_assignment PIN_E11 -to FPGA_CLK3_50
@@ -121,42 +104,6 @@ set_location_assignment PIN_Y24 -to SW[0]
 set_location_assignment PIN_W24 -to SW[1]
 set_location_assignment PIN_W21 -to SW[2]
 set_location_assignment PIN_W20 -to SW[3]
-set_location_assignment PIN_V12 -to GPIO_0_00
-set_location_assignment PIN_E8 -to GPIO_0_01
-set_location_assignment PIN_W12 -to GPIO_0_02
-set_location_assignment PIN_D11 -to GPIO_0_03
-set_location_assignment PIN_D8 -to GPIO_0_04
-set_location_assignment PIN_AH13 -to GPIO_0_05
-set_location_assignment PIN_AF7 -to GPIO_0_06
-set_location_assignment PIN_AH14 -to GPIO_0_07
-set_location_assignment PIN_AF4 -to GPIO_0_08
-set_location_assignment PIN_AH3 -to GPIO_0_09
-set_location_assignment PIN_AD5 -to GPIO_0_10
-set_location_assignment PIN_AG14 -to GPIO_0_11
-set_location_assignment PIN_AE23 -to GPIO_0_12
-set_location_assignment PIN_AE6 -to GPIO_0_13
-set_location_assignment PIN_AD23 -to GPIO_0_14
-set_location_assignment PIN_AE24 -to GPIO_0_15
-set_location_assignment PIN_D12 -to GPIO_0_16
-set_location_assignment PIN_AD20 -to GPIO_0_17
-set_location_assignment PIN_C12 -to GPIO_0_18
-set_location_assignment PIN_AD17 -to GPIO_0_19
-set_location_assignment PIN_AC23 -to GPIO_0_20
-set_location_assignment PIN_AC22 -to GPIO_0_21
-set_location_assignment PIN_Y19 -to GPIO_0_22
-set_location_assignment PIN_AB23 -to GPIO_0_23
-set_location_assignment PIN_AA19 -to GPIO_0_24
-set_location_assignment PIN_W11 -to GPIO_0_25
-set_location_assignment PIN_AA18 -to GPIO_0_26
-set_location_assignment PIN_W14 -to GPIO_0_27
-set_location_assignment PIN_Y18 -to GPIO_0_28
-set_location_assignment PIN_Y17 -to GPIO_0_29
-set_location_assignment PIN_AB25 -to GPIO_0_30
-set_location_assignment PIN_AB26 -to GPIO_0_31
-set_location_assignment PIN_Y11 -to GPIO_0_32
-set_location_assignment PIN_AA26 -to GPIO_0_33
-set_location_assignment PIN_AA13 -to GPIO_0_34
-set_location_assignment PIN_AA11 -to GPIO_0_35
 
 # Classic Timing Assignments
 # ==========================
@@ -203,8 +150,6 @@ set_global_assignment -name EDA_SIMULATION_TOOL "<None>"
 
 # Signal Tap Assignments
 # ======================
-set_global_assignment -name USE_SIGNALTAP_FILE DE10Nano.stp
-set_global_assignment -name ENABLE_SIGNALTAP ON
 
 # Power Estimation Assignments
 # ============================
@@ -617,23 +562,6 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ADC_CONVST
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ADC_SCK
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ADC_SDI
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ADC_SDO
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_00
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_01
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_02
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_03
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_04
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_05
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_06
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_07
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_08
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_09
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_10
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_11
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_12
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_13
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_14
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_IO_15
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ARDUINO_RESET_N
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to FPGA_CLK1_50
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to FPGA_CLK2_50
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to FPGA_CLK3_50
@@ -887,78 +815,6 @@ set_instance_assignment -name GLOBAL_SIGNAL OFF -to u0|ddr3|hps|hps_io|border|hp
 set_instance_assignment -name GLOBAL_SIGNAL OFF -to u0|ddr3|hps|hps_io|border|hps_sdram_inst|p0|umemphy|uread_datapath|reset_n_fifo_wraddress[3] -tag __hps_sdram_p0
 set_instance_assignment -name ENABLE_BENEFICIAL_SKEW_OPTIMIZATION_FOR_NON_GLOBAL_CLOCKS ON -to u0|ddr3|hps|hps_io|border|hps_sdram_inst -tag __hps_sdram_p0
 set_instance_assignment -name PLL_COMPENSATION_MODE DIRECT -to u0|ddr3|hps|hps_io|border|hps_sdram_inst|pll0|fbout -tag __hps_sdram_p0
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_00
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_01
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_02
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_03
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_04
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_05
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_06
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_07
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_08
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_09
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_10
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_11
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_12
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_13
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_14
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_15
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_16
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_17
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_18
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_19
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_20
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_21
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_22
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_23
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_24
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_25
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_26
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_27
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_28
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_29
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_30
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_31
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_32
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_33
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_34
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_0_35
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_00
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_01
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_02
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_03
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_04
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_05
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_06
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_07
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_08
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_09
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_10
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_11
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_12
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_13
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_14
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_15
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_16
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_17
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_18
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_19
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_20
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_21
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_22
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_23
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_24
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_25
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_26
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_27
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_28
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_29
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_30
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_31
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_32
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_33
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_34
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to GPIO_1_35
 
 
 set_global_assignment -name IP_SEARCH_PATHS ip
@@ -1000,7 +856,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/bit_sync.
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/rst_sync.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/async_fifo.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/ddr3_line_arb.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/display/framebuffer.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/display/hdmi_display.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/wb_cdc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/ras_event_cdc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/tick_cdc.sv
@@ -1017,21 +873,30 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/gpio/le
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/debug.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/mem.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/soc/mmc_wb.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/sdcard/sdcard.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/spi/spi_arb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/sdcard/sd_native_cmd.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/sdcard/sd_native_rx.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/sdcard/sd_native_tx.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/sdcard/sd_host.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/uart/uart.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/display/ili9486/ILI9486.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/display/ili9486/ILI9486_buffer.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/display/ili9486/ILI9486_clk.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/display/ili9486/ILI9486_transmit.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/display/ili9486/console_buffer.sv
-set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/fifo/fifo.qip
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/display/waveshare_tft_touch_shield.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/uart/jtag_uart_fifo.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/uart/jtag_uart.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/boards/de10nano/rtl/top.sv
 set_global_assignment -name SDC_FILE DE10Nano.sdc
-set_global_assignment -name SIGNALTAP_FILE DE10Nano.stp
 set_global_assignment -name CDF_FILE DE10NanoFast.cdf
 set_global_assignment -name QIP_FILE ip/soc_system/soc_system/synthesis/soc_system.qip
+set_instance_assignment -name HPS_LOCATION PIN_P25A0T -entity soc_system_ddr3_hps -to hps_io|border|hps_io_gpio_inst_LOANIO36[0]
+set_instance_assignment -name HPS_LOCATION PIN_P25A1T -entity soc_system_ddr3_hps -to hps_io|border|hps_io_gpio_inst_LOANIO38[0]
+set_instance_assignment -name HPS_LOCATION PIN_P25B1T -entity soc_system_ddr3_hps -to hps_io|border|hps_io_gpio_inst_LOANIO39[0]
+set_instance_assignment -name HPS_LOCATION PIN_P27B0T -entity soc_system_ddr3_hps -to hps_io|border|hps_io_gpio_inst_LOANIO45[0]
+set_instance_assignment -name HPS_LOCATION PIN_P27A1T -entity soc_system_ddr3_hps -to hps_io|border|hps_io_gpio_inst_LOANIO46[0]
+set_instance_assignment -name HPS_LOCATION PIN_P27B1T -entity soc_system_ddr3_hps -to hps_io|border|hps_io_gpio_inst_LOANIO47[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_SD_CMD
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_SD_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_SD_DAT[*]
+set_instance_assignment -name HPS_LOCATION PIN_P14B0T -entity soc_system_ddr3_hps -to hps_io|border|hps_io_gpio_inst_LOANIO49[0]
+set_instance_assignment -name HPS_LOCATION PIN_P14A1T -entity soc_system_ddr3_hps -to hps_io|border|hps_io_gpio_inst_LOANIO50[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_UART_RX
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_UART_TX
 set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ram_mem/ram_mem.qip
 set_global_assignment -name VERILOG_MACRO "DE10_SD_BOOT=1"
 set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ram_debug/ram_debug.qip
@@ -1040,4 +905,4 @@ set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ram_debug/ra
 
 
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
-set_global_assignment -name SLD_FILE db/DE10Nano_auto_stripped.stp
+set_global_assignment -name SEED 2

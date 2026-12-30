@@ -19,9 +19,6 @@
 
 #define REG32(addr)       (*((volatile unsigned int *) (addr)))
 
-// Write 1 to clear: bit 0 no R1 response (card absent), 1 no data start token.
-#define SDCARD_STATUS     REG32(0xC400001C)
-
 // SiFive-layout CLINT; mtime counts at the 50MHz system clock.
 #define CLINT_MSIP        REG32(0x02000000)
 #define CLINT_MTIMECMP_LO REG32(0x02004000)

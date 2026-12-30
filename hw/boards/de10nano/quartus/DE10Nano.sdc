@@ -69,6 +69,10 @@ set_clock_groups -asynchronous \
 #**************************************************************
 # Set False Path
 #**************************************************************
+# HDMI video leaves registers on the 25 MHz pixel enable with a forwarded
+# clock whose rising edge sits mid-pixel (20 ns margin); I2C is 100 kHz.
+set_false_path -to [get_ports {HDMI_TX_CLK HDMI_TX_DE HDMI_TX_HS HDMI_TX_VS HDMI_TX_D[*] HDMI_I2C_SCL HDMI_I2C_SDA}]
+set_false_path -from [get_ports {HDMI_TX_INT HDMI_I2C_SDA}]
 
 
 
