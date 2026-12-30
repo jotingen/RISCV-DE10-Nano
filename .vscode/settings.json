@@ -2,5 +2,9 @@
     "files.watcherExclude": {
         "**/build": true
     },
-    "cmake.ignoreCMakeListsMissing": true
+    "cmake.ignoreCMakeListsMissing": true,
+    "vscode-serial-monitor.dataBits": 8,
+    "vscode-serial-monitor.parity": "none",
+    "vscode-serial-monitor.stopBits": 1,
+    "vscode-serial-monitor.lineEnding": "\r"
 }

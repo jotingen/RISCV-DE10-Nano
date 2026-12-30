@@ -1,8 +1,10 @@
 # RISC-V SoC on the DE10-Nano FPGA
 
-This project implements a 32-bit RISC-V system-on-chip on the DE10-Nano FPGA. An RV32IMAC core with Sv32 virtual memory and M/S/U privilege modes uses Wishbone to access on-chip memory, cached DDR3, and peripherals: a 16550-compatible UART, the display and SD card on an Arduino shield, and GPIO. The board boots bare-metal programs and U-Boot from the SD card, and OpenSBI plus Linux boot to a UART terminal in simulation.
+This project implements a 32-bit RISC-V system-on-chip on the DE10-Nano FPGA. An RV32IMAC core with Sv32 virtual memory and M/S/U privilege modes uses Wishbone to access on-chip memory, cached DDR3, and peripherals: a 16550-compatible UART console on the board's USB-UART port, 640x480 HDMI output, the onboard microSD card in native 4-bit mode, and GPIO. No shield or USB-Blaster is needed: the HPS loads the FPGA image from the microSD card, then hands the card and serial console to the SoC. The board boots RISC-V U-Boot and runs bare-metal Doom from the card. OpenSBI and RISC-V Linux currently boot to a UART terminal in simulation only.
 
-Long-term goals are to boot Linux from the SD card on the board and run Doom using game data stored on the card.
+Next goals: bring up Ethernet, boot a RISC-V Linux image from microSD by default, and run Doom as a Linux userspace application.
+
+**Start here:** [Run Doom on the board](#run-doom-on-the-board) with an existing Terasic card. For hardware diagnostics or a card that doesn't boot, see [Board bring-up](#board-bring-up).
 
 ![Life](docs/life.gif)
 
@@ -10,7 +12,7 @@ Long-term goals are to boot Linux from the SD card on the board and run Doom usi
 
 1. [Performance and design history](#performance-and-design-history)
 2. [SoC architecture](#soc-architecture)
-3. [Programming the SoC](#programming-the-soc)
+3. [Programming the SoC](#programming-the-soc) and [board bring-up](#board-bring-up)
 4. [Large programs](#large-programs)
 5. [Small custom programs](#small-custom-programs)
 
@@ -36,6 +38,8 @@ preliminary, not reportable scores or measurements from the board.
 | Sv32 baseline | 68 MHz | 74.93 MHz | 1.359 ns (core clock) | 0.070 ns (JTAG) | 12,077 / 41,910 (29%) | 19,051 | 383 / 553 (69%) | 6 / 112 (5%) |
 | Out-of-order ALU issue and native line fetch | 55 MHz | 59.16 MHz | 1.278 ns (core clock) | 0.076 ns (HPS DDR3 write clock) | 22,407 / 41,910 (53%) | 30,101 | 396 / 553 (72%) | 6 / 112 (5%) |
 | Timing pass | 75 MHz | 75.79 MHz | 0.139 ns | 0.076 ns | 23,300 / 41,910 (56%) | 32,810 | 384 / 553 (69%) | 6 / 112 (5%) |
+| In-core pipelined L1 caches, HDMI and native SD | 65 MHz | 67.56 MHz | 0.583 ns (core clock) | 0.134 ns (core clock) | 22,844 / 41,910 (55%) | 29,273 | 405 / 553 (73%) | 5 / 112 (4%) |
+| SD-only boot with the serial console on LoanIO (current) | 65 MHz | 67.71 MHz | 0.587 ns (core clock) | 0.076 ns (HPS DDR3 write clock) | 22,925 / 41,910 (55%) | 29,491 | 405 / 553 (73%) | 5 / 112 (4%) |
 
 Fmax is the core clock's worst-corner (slow 1100 mV, 100 C) value; slacks are
 the worst over all corners and constrained clocks. The timing report's extra
@@ -60,9 +64,10 @@ the constrained-clock summary above.
    cacheable DDR3 loads can issue before they reach the reorder-buffer head.
    A post-commit store buffer covers the DDR3 window, and `FENCE.I` is handled
    inside the core. The SoC keeps the L2, DDR3 path and cache maintenance
-   sequencing. The most recent full Quartus fit of this design at 75 MHz has
-   −0.394 ns worst setup slack, so it does not yet meet timing; CoreMark has
-   not been re-measured for it.
+   sequencing. Its worst-corner Fmax is about 68 MHz (the store-buffer
+   forwarding path into the on-chip RAM is the limit), so the board runs it at
+   65 MHz, with 0.583 ns of setup slack. CoreMark has not been re-measured for
+   it.
 
 The simulator's [profiler](#profiling) records per-cycle stall causes, cache
 and bus statistics for each design, and is used to choose the next change.
@@ -81,9 +86,9 @@ line ports from its L1 caches to the SoC's L2:
      v                                    v
  cache_hier: L2 256 KiB           mmc_wb decoders (inst: execute-only)
      |                              |-- boot RAM 64 KiB (mem.sv)
- ddr3_line_arb <-- display DMA      |-- CLINT, PLIC, RERI (soc_sys.sv)
+ ddr3_line_arb <-- HDMI scanout     |-- CLINT, PLIC, RERI (soc_sys.sv)
      |                              |-- LED, keys, DEBUG RAM, DDR3CNTL
- ddr3.sv (100 MHz Avalon)           |-- display / framebuffer (shield)
+ ddr3.sv (100 MHz Avalon)           |-- HDMI display (hdmi_display.sv)
      |                              '-- wb_cdc --> UART, SD card (50 MHz)
  HPS SDRAM controller (DDR3)
 ```
@@ -131,15 +136,15 @@ The core's L1 line ports go to `cache_hier`, which holds the L2, sequences flush
 
 Load latency in core cycles, from the cycle the CPU presents the request to the cycle its Ack is visible. The L1 rows are from the Doom profile's latency histograms; the rest are read from the state machines:
 
-| Case | Cycles | At 75 MHz |
+| Case | Cycles | At 65 MHz |
 | -- | -- | -- |
-| L1 hit | 3 | 40 ns |
-| L1 miss, L2 hit | 5–8 | 67–107 ns |
-| L1 miss with a dirty L1D victim, L2 hit | 9–16 | 120–213 ns |
-| L2 miss (estimate: DDR3 clock crossing both ways plus the HPS controller's read latency) | 22–32 | 293–427 ns |
-| L2 miss with a dirty L2 victim | add 4–6 | add 53–80 ns |
-| UART or SD card register read through `wb_cdc` | 8–11 | 107–147 ns |
-| UART or SD card register write (posted) | 2 | 27 ns |
+| L1 hit | 3 | 46 ns |
+| L1 miss, L2 hit | 5–8 | 77–123 ns |
+| L1 miss with a dirty L1D victim, L2 hit | 9–16 | 138–246 ns |
+| L2 miss (estimate: DDR3 clock crossing both ways plus the HPS controller's read latency) | 22–32 | 338–492 ns |
+| L2 miss with a dirty L2 victim | add 4–6 | add 62–92 ns |
+| UART or SD card register read through `wb_cdc` | 8–11 | 123–169 ns |
+| UART or SD card register write (posted) | 2 | 31 ns |
 
 The L1s are pipelined: they accept a new request every cycle while requests hit, return responses in order, and keep accepting requests behind a miss. The `dv/ddr3` random-traffic tests, which use a small simulated DDR3 latency, average 3.0 to 5.9 cycles per access because their random addresses miss far more often than real code. In simulation each DDR3 miss takes about 300 core cycles, because the DDR3 model is slow; this only affects simulation time.
 
@@ -147,11 +152,11 @@ The L1s are pipelined: they accept a new request every cycle while requests hit,
 
 | Clock | Source | Frequency | Logic |
 | -- | -- | -- | -- |
-| `clk` | `core_pll` from `FPGA_CLK1_50` | 75 MHz (`CORE_CLK_FREQ`) | CPU, caches, on-chip RAM, bus, CLINT, PLIC, LEDs, keys |
-| `periph_clk` | `FPGA_CLK2_50` | 50 MHz | UART, shield SPI (display, SD card), `mtime` timebase |
+| `clk` | `core_pll` from `FPGA_CLK1_50` | 65 MHz (`CORE_CLK_FREQ`) | CPU, caches, on-chip RAM, bus, CLINT, PLIC, LEDs, keys |
+| `periph_clk` | `FPGA_CLK2_50` | 50 MHz | UART, SD host, HDMI pixel clock (25 MHz enable), `mtime` timebase |
 | `DDR3_CLK` | Qsys PLL from `FPGA_CLK1_50` | 100 MHz | DDR3 Avalon port |
 
-The UART and SD card buses cross into `periph_clk` through `wb_cdc` bridges (`hw/rtl/prim/`), so peripheral baud rates and SPI clocks do not change with the core clock. Writes through a bridge are posted: they are acknowledged the cycle after they are accepted, and an Err from the peripheral is dropped. Reads wait for the peripheral, about 8 to 11 core cycles, with one read in flight. Peripheral error events, the UART interrupt and the `mtime` tick cross through synchronizers. `mtime` keeps counting at exactly 50 MHz, which requires the core clock to be at least 50 MHz. The three clock groups are declared asynchronous in `DE10Nano.sdc`.
+The UART and SD card buses cross into `periph_clk` through `wb_cdc` bridges (`hw/rtl/prim/`), so peripheral baud rates and SD clocks do not change with the core clock. Writes through a bridge are posted: they are acknowledged the cycle after they are accepted, and an Err from the peripheral is dropped. Reads wait for the peripheral, about 8 to 11 core cycles, with one read in flight. Peripheral error events, the UART interrupt and the `mtime` tick cross through synchronizers. `mtime` keeps counting at exactly 50 MHz, which requires the core clock to be at least 50 MHz. The three clock groups are declared asynchronous in `DE10Nano.sdc`.
 
 `KEY[0]` or loss of PLL lock asserts reset in both domains at once. Reset is released once the PLL has been locked for 1024 cycles of `periph_clk`: the peripheral domain comes out of reset 3 cycles later and the core domain after a further 6 core cycles, so the bridges are ready before the CPU fetches its first instruction.
 
@@ -168,13 +173,17 @@ The UART is a 16550A-compatible register model (`hw/rtl/periph/uart/uart.sv`), s
 
 One bit lasts `divisor` 50 MHz cycles rather than the 16550's `16 * divisor`, so describe the reference clock as 800 MHz (`clock-frequency = <800000000>`): 115200 baud uses divisor 434. A divisor of 0 stops the receiver and transmitter.
 
+The 16550 drives the board's USB-UART: the FT232R behind the mini-USB port next to Ethernet (`UART` on the silkscreen; a COM port at 115200 8N1 by default), the same port the ARM console uses. Its RX/TX pads belong to HPS UART0, so the FPGA borrows them through LoanIO 49/50 once the ARM boot script grants the console (HPS GPIO output bit 1, `STATUS`/`hps_gp_in` bit 1). Until then RXD idles high and CTS is held low, so transmission waits for the grant and a THR write to a full FIFO stalls the bus. Switch **SW0** up to release CTS without the grant, for a board configured over JTAG. Every transmitted character is also mirrored to a JTAG UART (`hw/rtl/periph/uart/jtag_uart.sv`, Quartus's `alt_jtag_atlantic`) for a host with a USB-Blaster II driver: open `juart-terminal` from `C:\altera\25.1std\quartus\bin64`; bytes typed there enter the receive FIFO, and output is dropped while its 64-byte buffer is full. Loopback mode disconnects both paths. In simulation the console is always granted.
+
 ### SD card
 
-The shield's SD card slot shares its SPI bus. `hw/rtl/periph/sdcard/sdcard.sv` sends commands and transfers 512-byte blocks; U-Boot's MMC driver (`sw/uboot/mmc.c`) and `sw/lib/sdcard.c` use it to read raw sectors and FAT partitions (see [SD boot image format](#sd-boot-image-format)). Writes are not supported.
+The SoC drives the board's microSD slot in native SD mode, 1- or 4-bit at up to 25 MHz (`hw/rtl/periph/sdcard/sd_host.sv` with `sd_native_cmd.sv`, `sd_native_rx.sv` and `sd_native_tx.sv`). The host sends commands with CRC7, receives 48- and 136-bit responses, and reads or writes one 512-byte block at a time through a buffer, checking data CRC16 and the card's write CRC status. Software runs card initialization itself: U-Boot's MMC driver (`sw/uboot/mmc.c`, `jotingen,de10-sd`) and the bare-metal `sw/lib/sdcard.c`.
+
+The slot is wired to the HPS (ARM) pins, so the FPGA borrows it through the HPS LoanIO mux. After the ARM U-Boot has loaded the FPGA image, its boot script (`sw/hps/handoff.cmd`) switches the SD pins to LoanIO and sets HPS GPIO output bit 0 (`STATUS[2]`, grant); the SoC then reinitializes the card from CMD0. The ARM side does not touch the card after the handoff. In simulation the grant is always set. See [Card layout](#sd-card-layout).
 
 ### Display
 
-A Waveshare 480x320 ILI9486 touch shield in the Arduino header is driven over SPI. The display controller presents a DDR3 framebuffer (RGB565 or XRGB8888) to the panel by DMA; see [Device Register Mapping](#device-register-mapping).
+`hw/rtl/periph/display/hdmi_display.sv` drives the board's ADV7513 HDMI transmitter at 640x480, 60 Hz (25 MHz pixel clock), and configures it over I2C after reset. It scans out a DDR3 buffer in RGB565 or XRGB8888, optionally scaled 2x, centred on a border colour. A line fetcher reads source rows through `ddr3_line_arb` (shared with the L2) into a 4-row buffer two output lines ahead. Software page-flips: a write to `FLIP` cleans that buffer's lines from the caches and makes it the front buffer at the next vertical blank, so there is no tearing and no copy. See [Device Register Mapping](#device-register-mapping).
 
 ### GPIO
 
@@ -226,7 +235,7 @@ The UART interrupt goes through the PLIC, so firmware must enable it in the UART
 hw/                 hardware
   rtl/              board-independent RTL
     soc/            bus decoder, Wishbone package, RAS (PLIC, SoC RERI)
-    periph/         UART, SD card, SPI, display, GPIO
+    periph/         UART, SD card, HDMI display, GPIO
     mem/            on-chip memories, L1/L2 cache hierarchy
     prim/altera/    vendor IP wrappers (a prim/xilinx/ etc. can sit beside it)
   boards/de10nano/  board top, DDR3 bridge, file lists, Quartus project
@@ -264,7 +273,7 @@ Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-
 
 #### FPGA image (Quartus)
 
-Run `make fpga-rom` before building `hw/boards/de10nano/quartus/DE10Nano.qpf` in the Quartus GUI so the on-chip boot RAM has its firmware image. `make fpga` and the VS Code analysis and full synthesis tasks prepare the ROM automatically. The board top is `hw/boards/de10nano/rtl/top.sv`; no Scala generation step is needed. The Verilator board build uses `hw/boards/de10nano/de10nano.f` with `SIM` defined and the Quartus simulation libraries.
+Run `make fpga-rom` before building `hw/boards/de10nano/quartus/DE10Nano.qpf` in the Quartus GUI so the on-chip boot RAM has its firmware image. `make fpga` and the VS Code analysis and full synthesis tasks prepare the ROM automatically. `make fpga-swap-rom BOOT_ROM=spl|bringup` replaces only the boot RAM contents of the last compile, and `make fpga-rbf` writes `build/fpga.rbf` for the HPS to load (`SOF=` and `RBF=` select another image, such as `build/bringup.sof`). Set `QUARTUS_BIN` (for example `C:/altera/25.1std/quartus/bin64/`) if the Quartus tools are not on `PATH`. The board top is `hw/boards/de10nano/rtl/top.sv`; no Scala generation step is needed. The Verilator board build uses `hw/boards/de10nano/de10nano.f` with `SIM` defined and the Quartus simulation libraries.
 
 Build with Quartus Prime Lite 25.1 Standard: run `make fpga` (or `quartus_sh --flow compile DE10Nano -c DE10Nano` from `hw/boards/de10nano/quartus/`), or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The core clock is set by `CORE_CLK_FREQ` in `top.sv` (see [Clocks and reset](#clocks-and-reset)); the core's multiplier (2 cycles) and divider (17 cycles) are multicycle units, described in the [sv-riscv README](third_party/sv-riscv/README.md#multiplier-and-divider).
 
@@ -280,7 +289,7 @@ On Windows, install Verilator from the repository root with `python -m pip insta
 
 `.vscode/tasks.json` covers the usual flows: **Generate** (Altera models, RVFI monitor, Platform Designer IP), **Build: Firmware**, **Lint**/**Compile** (Verilator), **Regression** (all, per area, or the open test file with or without waves), **Synthesize** (full Quartus flow or single steps), **FPGA: Program over JTAG**, and **Clean**. Tool locations default to the standard Quartus 25.1, xPack and Git install paths in the file's global `PATH`; Git's `usr\bin` must come before the xPack build tools so the firmware image pipelines run.
 
-Run `make test-peripherals` with Verilator to exercise the LED, keys, and UART without the Quartus simulation libraries.
+Run `make test-peripherals` with Verilator to exercise the LED, keys, UART and JTAG UART buffers without the Quartus simulation libraries.
 
 Use the tests in `third_party/sv-riscv` for standalone CPU verification. The SoC simulation monitor exposes six RVFI slots; only the core's retirement channel carries events, and CSR trace fields are not available.
 
@@ -291,7 +300,7 @@ so far, so the example uses it; any program run through
 `util\run_soc_sim.py` accepts `--profile`.
 
 Rebuild the SoC simulator with `python util\build_soc_sim.py` to use the core
-profiler. To run Doom with the TFT window and save profiling data:
+profiler. To run Doom with the HDMI window and save profiling data:
 
 ```powershell
 python util\run_soc_sim.py build\sw\doom\doom-ddr.bin --preloaded --boot-rom build\sw\doom\sim-boot.bin --profile build\sw\doom\profile.json
@@ -329,7 +338,7 @@ The report also contains:
   `SB_OCC_*` and `MQ_OCC_*` per-cycle occupancy histograms (0-3, 4+);
   `MEM_FORWARD` store-to-load forwards; and `B_*` branch kinds, mispredicts and refill cycles.
 - `mem`: requests at the core's data port, in front of its L1D, by class (`load`, `store`, `amo`, `ptw`) and
-  region (`ddr`, `rom`, `framebuffer`, `mmio`), with count, request-to-ack
+  region (`ddr`, `rom`, `framebuffer` (the buffer of the latest flip), `mmio`), with count, request-to-ack
   cycles and a latency histogram (1, 2, 3-4, 5-8, 9-16, 17-32, 33-64, 65-128,
   129+ cycles). Empty entries are omitted. `fetch` has the same statistics for
   instruction fetches in front of the L1I, `l1d_line` for L1D line requests to the L2, `ddr_line`
@@ -345,15 +354,18 @@ The `sections` array contains the counter and histogram deltas between
 successive events, with `start_cycle` and `end_cycle` relative to the start of
 profiling. A `newline` trigger includes the preceding UART line in `text`
 (without the LF or CRLF terminator). A `frame` trigger includes a one-based
-`frame` number and marks the start of a framebuffer transfer, even in headless
-mode; Doom also reports the frame's `gametic`. Doom's first transfer covers the whole screen; subsequent transfers
-cover the game area. A `marker` trigger names the Doom phase marker that
+`frame` number and marks a page flip (the start of its cache clean), even in
+headless mode; Doom also reports the frame's `gametic`. A `marker` trigger names the Doom phase marker that
 ended the section (`display_start`, `render_end`, `copy_start`, `copy_end`,
 `fb_submitted`, `fb_wait_done`, and `r_init_*_enter`/`_exit` for
 `R_InitData`, `R_InitTextures`, `R_InitFlats` and `R_InitSpriteLumps`), plus
-`uart_pending` when a UART line is incomplete. `fb_wait_done` sections also
-carry `panel_hash`, a 64-bit FNV-1a hash of the simulated panel image after the
-transfer, for checking that two runs drew the same frames. Firmware writes
+`uart_pending` when a UART line is incomplete. For Doom, `fb_wait_done` means
+the previous flip has latched, `copy_*` brackets the palette conversion into the
+back buffer, and `fb_submitted` follows the flip request. `fb_wait_done`
+sections also carry `display_hash`, a 64-bit FNV-1a hash of the simulated HDMI
+image, for checking that two runs drew the same frames (it can lag the flip by
+a frame). The simulator does not model scanout DDR3 traffic, so profiles leave
+out its bandwidth. Firmware writes
 `0x50524F00 | code` to `0xC000FFFC`, and `0x47000000 | gametic` to
 `0xC000FFF8`; both are unused words in the LED block that
 hardware acknowledges and ignores (`sw\ports\doom\profile_marker.h`). Writes
@@ -391,83 +403,98 @@ PLIC and RERI registers are described under
 
 ### Device Register Mapping
 
-|Display ||
+|Display (HDMI) ||
 |--|--|
-|'hC200_0000 | Status: bit 0 busy (includes cache clean and SPI drain), bit 1 DMA error (write 1 to clear)|
-|'hC200_0004 | Raw ILI9486 command word [15:0]|
-|'hC200_0008 | Raw ILI9486 data word [15:0]|
-|'hC200_000C | SPI SCK half-period in `periph_clk` cycles [7:0], 0 treated as 1 (reset 2: 12.5 MHz; 1: 25 MHz)|
-|'hC200_0010 | Framebuffer base: 16-byte-aligned physical address in CPU DDR3 window|
-|'hC200_0014 | Row stride in bytes [15:0], a multiple of 4|
-|'hC200_0018 | Pixel format: bit 0 = 0 for RGB565, 1 for XRGB8888 (converted on output)|
-|'hC200_001C | Damage origin: X [15:0], Y [31:16]|
-|'hC200_0020 | Damage size: width [15:0], height [31:16]|
-|'hC200_0024 | Present (write): clean and send the configured rectangle|
+|'hC200_0000 | CTRL: [0] scan out the image, [1] XRGB8888 (else RGB565), [2] 2x scale, [3] built-in test pattern (colour bars, ramp and edge outline) instead of the image and border, with no DDR3 access, [8] write 1 to rerun the ADV7513 setup|
+|'hC200_0004 | STATUS: [0] flip pending, [1] in vertical blank, [2] line-fetch underflow (write 1 to clear), [3] ADV7513 setup done, [4] ADV7513 did not acknowledge|
+|'hC200_0008 | FRONT: buffer being scanned out (read only)|
+|'hC200_000C | FLIP: write a 16-byte-aligned DDR3 buffer address; its cache lines are cleaned and it becomes FRONT at the next vertical blank|
+|'hC200_0010 | SIZE: source width [9:0], height [25:16] in pixels|
+|'hC200_0014 | STRIDE: source bytes per row, a multiple of 16|
+|'hC200_0018 | FRAMES: vertical blank counter|
+|'hC200_001C | BORDER: 0x00RRGGBB shown around the image|
 
-Use 32-bit MMIO and configure the ILI9486 for 480x320 landscape and RGB565
-output before presenting (`framebuffer_init()` in `sw/lib/display.c`). The
-source is a row-major 480x320 buffer in either format, with address and stride
-describing the whole buffer. Submit `(0, 0, 480, 320)` for a full frame, or
-submit only changed rectangles. Panel GRAM retains the rest of the image.
-Writes during a present and presents with invalid bounds return a bus error.
-Raw command/data writes serialize with earlier raw writes.
+The output is always 640x480 at 60 Hz. The source image is centred; its width
+must be a multiple of 8 (RGB565) or 4 (XRGB8888) and its scaled size must fit,
+otherwise only the border is shown. CTRL, SIZE and STRIDE take effect at the
+next vertical blank. RGB565 pixels are little-endian 16-bit words with red in
+bits [15:11]; XRGB8888 pixels are `0x00RRGGBB` words.
 
-Present first writes back dirty L1D and L2 lines from the first through the
-last byte of the rectangle (including row gaps), without invalidating those
-lines, touching L1I, or writing back other addresses. DMA then reads DDR3
-directly, sharing the existing port with L2 one 16-byte transaction at a time.
-CPU cache hits don't compete with those reads. Software must keep submitted
-pixels stable until busy clears; render into a different buffer to overlap
-drawing with SPI output. Cacheable rendering itself can still displace
-working data through normal cache replacement. The shield doesn't expose TE:
-busy clearing means the SPI transfer finished, not panel vblank.
+A FLIP write while a flip is pending, or with an unaligned or non-DDR3
+address, returns a bus error, so check STATUS[0] first. The flip writes back
+dirty L1D and L2 lines of the whole buffer (`SIZE` x `STRIDE`) without
+invalidating them or writing back other addresses, so the image in DDR3 matches
+what the CPU drew. Don't draw into a buffer while it is FRONT or pending; draw
+into another one and flip. `sw/lib/display.c` wraps this as
+`display_configure()`, `display_flip()` (waits for an earlier flip first) and
+`display_wait_flip()`.
 
-For DoomGeneric, copy its XRGB8888 output into a centered 320x200 viewport and
-submit that rectangle rather than expanding every frame to fill the panel.
-For Linux, the intended interface is a DRM damage-aware driver with a
-physically contiguous DDR3 buffer, RGB565/XRGB8888 support and optional fbdev
-emulation; the kernel driver is not part of this tree. The panel doesn't
-automatically reflect writes to DDR3, so `simple-framebuffer` alone isn't
-sufficient. A driver should order framebuffer writes before present and wait
-for busy to clear before reusing submitted pixels.
+For Linux, the intended interface is a DRM driver with a physically contiguous
+DDR3 buffer and page flip at vblank; `simple-framebuffer` alone doesn't clean
+the caches. The kernel driver is not part of this tree.
 
-|SDCard ||
+|SD card (native) ||
 |--|--|
-|'hC400_0000 | NoOp|
-|'hC400_0004 | Cmd Send|
-|'hC400_0008 | Cmd [31:0]|
-|'hC400_000C | Cmd [47:32]|
-|'hC400_0010 | Cmd Rsp Arrived|
-|'hC400_0014 | Cmd Rsp [31:0]|
-|'hC400_0018 | Cmd Rsp [47:32]|
-|'hC400_001C | Status (write 1 to clear): [0] response timeout, [1] data token timeout|
-|'hC400_0020 | SPI SCK divider [15:0]: SCK = 50 MHz / (divider + 1), reset 6 (about 7.1 MHz). Use about 124 (400 kHz) during card initialization; `sdcard_on()` in `sw/lib/sdcard.c` does this and restores 6 afterwards|
-|'hC400_0200 - 'hC400_040F | Data buffer (512-byte block, CRC and padding)|
+|'hC400_0000 | STATUS: [0] command busy, [1] data busy, [2] SD card granted to the FPGA, [3] DAT0 level (low = card busy); errors, write 1 to clear: [8] response timeout, [9] response CRC, [10] read timeout, [11] read CRC, [12] write CRC status|
+|'hC400_0004 | CLKDIV: SD clock = 50 MHz / (2 x (CLKDIV + 1)); reset 62 (about 400 kHz); 0 gives 25 MHz|
+|'hC400_0008 | CTRL: [0] 4-bit data bus|
+|'hC400_000C | ARG: command argument|
+|'hC400_0010 | CMD (write starts the command): [5:0] index, [9:8] response (0 none, 1 48-bit, 2 136-bit, 3 48-bit without CRC check), [12] read a block, [13] write the buffer as a block|
+|'hC400_0014 - 'hC400_0020 | RSP0-RSP3: 48-bit response payload (card status) in RSP0 and the echoed index in RSP1[5:0]; 136-bit CID/CSD bits [127:0] in RSP0 (low) to RSP3|
+|'hC400_0024 | RDLEN: read length in bytes minus 1 (reset 511; 7 for SCR, 63 for CMD6 status)|
+|'hC400_0200 - 'hC400_03FF | Block buffer (512 bytes)|
 
+Commands and transfers are single-block. A command written while busy, a read of CMD, or an unmapped offset ends with a bus error. Wait for STATUS[1:0] to clear before
+the next command, and for DAT0 high after writes and R1b responses.
+`sw/lib/sdcard.c` (`sdcard_init()`, `sdcard_read_block()`,
+`sdcard_write_block()`) shows the initialization sequence.
 ### Boot flow
 
 The default Quartus image and simulator both start the same on-chip boot ROM: upstream
 U-Boot SPL (`sw/uboot/de10nano-spl.bin`, `.32.mif` for Quartus) in the 64 KiB
-on-chip RAM at reset PC `0x200`. SPL initializes the shield's SD card in SPI
-mode through U-Boot's MMC core, loads the next stage into DDR3, and jumps to its
-entry point. On the board, the HPS must initialize DDR3 and enable the
-FPGA-to-SDRAM port before the RISC-V core can use it.
+on-chip RAM at reset PC `0x200`. SPL waits until the HPS has granted the SD
+card, initializes it in native 4-bit mode through U-Boot's MMC core, loads the
+next stage into DDR3, and jumps to its entry point. On the board, the HPS must
+also initialize DDR3 and enable the FPGA-to-SDRAM port before the RISC-V core
+can use it; the ARM boot chain does both before handing over the card.
 
-The boot sequence is: SPL in boot RAM, then U-Boot in DDR3, then `boot.scr`,
-then the payload. `make fpga BOOT_ROM=bringup` replaces SPL with the
+The boot sequence is: HPS preloader and ARM U-Boot (FPGA image load from the
+card, SD and console handoff), then RISC-V SPL in boot RAM, then RISC-V U-Boot in DDR3, then
+`boot.scr`, then the payload. `make fpga BOOT_ROM=bringup` replaces SPL with the
 [bring-up diagnostic](#bring-up-diagnostic), which needs neither DDR3 nor the
 SD card.
+
+#### SD card layout
+
+One card holds both processors' boot files, with an MBR:
+
+| Area | Start | Contents |
+| -- | -- | -- |
+| Raw RISC-V U-Boot | sector `0x100` (128 KiB) | legacy-header image, read by SPL; must end below 1 MiB |
+| MBR entry 2, type `0xA2` | 1 MiB, 8 MiB long | HPS preloader and ARM U-Boot (read by the Cyclone V boot ROM, which finds it in any entry) |
+| MBR entry 1, FAT32 | 9 MiB | ARM `u-boot.scr`, `fpga.rbf`, RISC-V `u-boot.img` and `boot.scr`, `program.bin` and other files Windows can see |
+| MBR entry 3, ext4 (optional) | after FAT | Linux root filesystem |
+
+FAT is MBR entry 1 (`mmc 0:1`) because Terasic's ARM U-Boot looks there for
+`u-boot.scr`. Terasic's stock layout (FAT, ext4, `0xA2` as entries 1 through
+3) works without repartitioning. With no RISC-V image at raw sector `0x100`,
+SPL loads `u-boot.img` from FAT instead. The FAT-only installers do not
+replace a valid raw-sector image; to update U-Boot on a card with one,
+rebuild and reimage the card after backing it up.
+
+`python util\plan_de10_sd.py` suggests partition sizes for a card;
+`util\prepare_program_sd.py` builds images and updates the FAT files (see
+[Prepare an SD card](#prepare-an-sd-card-and-run-a-binary-on-hardware)).
 
 #### SD boot image format
 
 RISC-V does not specify an SD boot layout. This board follows the
 [U-Boot SPL raw MMC convention](https://docs.u-boot.org/en/latest/usage/spl_boot.html):
 SPL reads an uncompressed RISC-V image in U-Boot's legacy `mkimage` format
-from raw SD sector `0x100` (128 KiB); filesystem partitions can start at
-`0x4000` (8 MiB) or later. SPL checks the header and data CRCs before executing
-the payload. The CRCs detect corruption, not tampering. SPL loads the 64-byte
-header just below the load address, so it needs RAM there; U-Boot loads at
-`0x10200000`.
+from raw SD sector `0x100` (128 KiB), below the first partition at 1 MiB. SPL
+checks the header and data CRCs before executing the payload. The CRCs detect
+corruption, not tampering. SPL loads the 64-byte header just below the load
+address, so it needs RAM there; U-Boot loads at `0x10200000`.
 
 Use `python util\make_sd_boot_image.py <program.bin> <card.img>` to package a
 different payload. The default load and entry addresses are `0x10000000`;
@@ -476,15 +503,14 @@ Payloads linked at the DDR3 base (such as the echo test) leave no room for
 SPL's header copy, so they boot with the `bootloader_sd` test loader via
 `+boot=`. It applies the same header and CRC checks, then starts the payload in
 machine mode with `a0` set to the hart ID and `a1` zero.
-
 #### U-Boot second stage
 
 SPL copies U-Boot into DDR3 at `0x10200000`, flushes the caches, and enters
 it in machine mode. U-Boot uses its built-in device tree to configure the UART
-console, CLINT timer, DDR3 memory map and read-only SD card. Both stages share a
-small MMC host driver (`sw/uboot/mmc.c`) for the SoC's SPI SD command engine;
-U-Boot's MMC core handles card setup. U-Boot loads `boot.scr` from the first FAT
-partition (`mmc 0:1`). A missing script leaves the serial prompt available;
+console, CLINT timer, DDR3 memory map and SD card. Both stages share a
+small MMC host driver (`sw/uboot/mmc.c`) for the SoC's native SD host;
+U-Boot's MMC core handles card setup. U-Boot loads `boot.scr` from the FAT
+partition (`mmc 0:1`). A missing script leaves the console prompt available;
 `fatls mmc 0:1` lists the partition.
 
 `util/build_uboot.sh` rebuilds U-Boot v2025.10 and SPL from upstream source with
@@ -493,10 +519,7 @@ this board port and regenerates the committed SPL ROM and U-Boot SD image.
 `sw/uboot/de10nano-uboot.img` is the reusable first part of a raw-layout SD
 image, including padding up to the raw boot sector. `sw/uboot/u-boot.img` is
 the same U-Boot image without that padding. SPL first tries raw sector `0x100`;
-if no valid image is there, it loads `u-boot.img` from the first FAT partition
-of an MBR-partitioned card. So a card can also be prepared by formatting it
-FAT32 (one MBR partition, as Windows does) and copying `u-boot.img`, `boot.scr`
-and the payload files to it. To build a complete echo card
+if no valid image is there, it loads `u-boot.img` from FAT partition 1. To build a complete echo card
 with `mkimage` and mtools on `PATH`:
 
 ```powershell
@@ -509,12 +532,18 @@ exercises the complete boot chain and sends a UART message once echo is running.
 
 For another payload, create its own `boot.scr` with `mkimage -T script` and
 pass it and the payload files to `python util\make_uboot_sd.py <card.img>
-<boot.scr> <payload>`. The tool writes an MBR with a FAT32 partition starting at
-8 MiB, the reusable U-Boot image at the raw boot sector, and `u-boot.img` on the
-FAT partition; `--no-raw` leaves out the raw copy. The echo example is a non-returning
+<boot.scr> <payload>`. The tool writes an MBR with FAT32 at 9 MiB as entry 1 and
+a `0xA2` partition at 1 MiB as entry 2, the reusable U-Boot image at the raw boot
+sector, and `u-boot.img` on the FAT partition; `--no-raw` leaves out the raw copy.
+`--hps FILE` fills the `0xA2` partition with an HPS preloader and ARM U-Boot,
+from a raw partition dump or copied out of a card image such as Terasic's; it is
+empty otherwise, which the simulator doesn't need. The Makefile card targets
+(`make uart-echo-uboot-sd`, `make doom-sd`) pass `HPS=<file>` through and also
+add the ARM `u-boot.scr` (`make hps-script`) and `build\fpga.rbf` if it exists,
+so a card imaged from them boots the whole board. The echo example is a non-returning
 bare-metal application; it loads at `0x10000000` and takes ownership of DDR3.
 The port does not initialize the HPS DDR controller or bridge, or provide
-TFT, network, or SD write support.
+display or network support.
 
 To rebuild the second stage, extract
 [U-Boot v2025.10](https://github.com/u-boot/u-boot/tree/v2025.10) into a
@@ -526,100 +555,321 @@ doesn't. The script installs the board port into that source tree and writes
 the reusable image. U-Boot itself is licensed under GPL-2.0-or-later; the
 linked upstream release and this tree's board port are its source.
 
-### Program the DE10-Nano and run the first diagnostic
+### Board bring-up
 
-Install Quartus Prime Lite 25.1 with Cyclone V support and the USB-Blaster II
-driver. Put Quartus, GNU Make, the RISC-V bare-metal toolchain and the firmware
-image tools on `PATH` (see the tool paths below). Initialize the submodules,
-then build the diagnostic image from the repository root:
+The board boots entirely from the microSD card; no USB-Blaster is needed. Set
+the **MSEL** switches (SW10) to `01010` (FPPx32 with compression, the
+DE10-Nano default): switches 1–5 are **ON, OFF, ON, OFF, ON**. Set them
+with power off so ARM U-Boot can load `fpga.rbf` from the card. Everything
+is watched on one serial console:
+the mini-USB **UART** port next to Ethernet (FTDI FT232R; install the FTDI VCP
+driver if Windows shows no COM port), 115200 8N1, for example
+`python -m serial.tools.miniterm COM3 115200` or PuTTY. It shows the HPS
+preloader and ARM U-Boot first, then, after the handoff, the RISC-V SoC.
 
-```powershell
-git submodule update --init --recursive
-make fpga BOOT_ROM=bringup
-```
-
-In the Quartus GUI, the equivalent is `make fpga-rom BOOT_ROM=bringup` followed by
-compiling `hw\boards\de10nano\quartus\DE10Nano.qpf`. Quartus embeds the selected
-firmware from `build\sw\boot-rom.32.mif`. Check that the fit succeeded and met
-timing; the presence of a `.sof` alone does not establish that.
-
-1. Connect the board's 5 V supply and a data-capable mini-USB cable to **UB2**
-   (USB-Blaster II). A USB-C adapter or hub works. Terasic's documented JTAG
-   demo uses the factory `MSEL[4:0] = 01010` setting.
-2. In **Tools > Programmer**, select **USB-Blaster II** in **Hardware Setup**,
-   set mode to **JTAG**, and **Auto Detect**. Assign
-   `hw\boards\de10nano\quartus\output\quartus\DE10Nano.sof` to the Cyclone V
-   FPGA (device 2 on the normal chain, not the HPS). Check **Program/Configure**
-   and click **Start**, or use the VS Code **FPGA: Program over JTAG** task.
-   The `CONF_DONE` LED indicates configuration, not CPU execution. A `.sof`
-   load is volatile and must be repeated after power-off.
-3. Use a **3.3 V TTL** USB-UART adapter at **115200 8N1**, with a common ground:
-   adapter RX to `GPIO_0_05` (FPGA TX), adapter TX to `GPIO_0_03` (FPGA RX).
-   Hold `GPIO_0_07` (FPGA CTS) high for a three-wire adapter. The onboard
-   HPS USB-UART is not the FPGA console. Press FPGA **KEY0** to replay the
-   diagnostic after opening the terminal.
-
-The diagnostic needs no HPS boot or SD card. It lights LED 0 on entry, then
-prints pass/fail for on-chip RAM, the CLINT timer, and UART scratch-register
-access. LED 7 means these checks passed; LED 6 plus LEDs 0/1/2 identifies
-RAM/timer/UART-register failures respectively. Type at the `> ` prompt to
-check physical UART receive and transmit. DDR3 and SD are deliberately not
-tested. Rebuild and program with plain `make fpga` to restore SPL and boot
-from SD. Both builds write the same `.sof` path; copy the diagnostic `.sof`
-elsewhere first if you want to keep it. See the
-[Terasic DE10-Nano User Manual][de10-manual], sections 3.1–3.2, for JTAG and
-configuration switch details.
-
-For command-line programming, the loader defaults to the `.sof` path above
-and FPGA device 2. Run it from the repository root after compiling:
+Bring-up uses one bitstream with two boot ROMs. The diagnostic ROM
+(`BOOT_ROM=bringup`, `sw/tests/onchip/05_bringup.c`) needs no DDR3 or SD card
+and tests each subsystem on request, so a failure points at one block. The
+normal ROM is U-Boot SPL. Swapping ROMs doesn't need a full compile:
 
 ```powershell
-python util\program_fpga.py --list
-python util\program_fpga.py --cable 1
+make fpga BOOT_ROM=spl QUARTUS_BIN=C:/altera/25.1std/quartus/bin64/   # once, about 50 minutes
+make fpga-swap-rom BOOT_ROM=bringup QUARTUS_BIN=C:/altera/25.1std/quartus/bin64/
+copy hw\boards\de10nano\quartus\output\quartus\DE10Nano.sof build\bringup.sof
+make fpga-rbf SOF=build/bringup.sof RBF=build/bringup.rbf QUARTUS_BIN=C:/altera/25.1std/quartus/bin64/
+make fpga-swap-rom BOOT_ROM=spl QUARTUS_BIN=C:/altera/25.1std/quartus/bin64/
+copy hw\boards\de10nano\quartus\output\quartus\DE10Nano.sof build\spl.sof
+make fpga-rbf QUARTUS_BIN=C:/altera/25.1std/quartus/bin64/                # build\fpga.rbf (SPL)
 ```
 
-Use the cable number reported by `--list`. Pass an explicit `.sof` path to
-load a saved image, or `--quartus-pgm C:\altera\25.1std\quartus\bin64\quartus_pgm.exe`
-if the tool is not on `PATH` or under `QUARTUS_ROOTDIR`.
+`build\bringup.rbf` is the diagnostic and `build\fpga.rbf` the normal SD
+boot; both are compressed FPP RBFs for the HPS FPGA manager. The ARM script
+always loads `fpga.rbf`, so copy whichever one a step needs under that name.
+The `.sof` files are only for an optional JTAG load (below).
+
+`QUARTUS_BIN` can be left out if Quartus is on `PATH`. Run `git submodule
+update --init --recursive` first on a fresh checkout. Check the compile met
+timing (`output\quartus\DE10Nano.sta.rpt`); a programming file alone does not
+show it.
+
+#### What the ARM boot script does
+
+The card's FAT partition holds `u-boot.scr`, built from `sw/hps/handoff.cmd`
+by `make hps-script` (`build\hps\u-boot.scr`). Terasic's ARM U-Boot and
+mainline U-Boot both source it from `mmc 0:1` on boot. It:
+
+1. loads `fpga.rbf` into the FPGA and checks the SoC's `0x5344` signature in
+   `hps_gp_in` (`ff706014`);
+2. enables the FPGA bridges (`bridge enable`, or `run bridge_enable_handoff`
+   on Terasic's U-Boot 2013), checks the SDRAM port 0 mapping, and releases
+   that port's command and data FIFOs from reset without changing the DDR3
+   configuration;
+3. holds the HPS SD controller in reset, moves the six SD pads to LoanIO and
+   sets the SD grant (`ff706010` bit 0); readback `ff706014` = `53440001`;
+4. prints `console handed to the RISC-V SoC`, moves the UART0 pads to LoanIO
+   and sets the console grant (bit 1); from here the COM port shows the RISC-V
+   16550 at the same 115200 8N1;
+5. parks the ARM core, so it never touches the card or DDR3 again.
+
+If the FPGA load or the signature check fails, it prints why and falls back to
+the stock boot (Terasic's Linux). To keep a resource with the ARM, interrupt
+autoboot and use `setenv riscv_sd no` and/or `setenv riscv_console no`, then
+`source ${scriptaddr}` after `fatload mmc 0:1 ${scriptaddr} u-boot.scr` (or
+`run bootcmd`). With `riscv_console=no` the ARM keeps the console and the
+RISC-V console is silent unless **SW0** is up. `rbfaddr` (default
+`03000000`) sets where the RBF is staged in HPS RAM.
+
+The script reports its progress on the console before handing it over: a
+banner, then `HPS [1/5]` to `HPS [5/5]` lines for the FPGA load (with the RBF
+size), the SoC signature check, the bridge enable (followed by a dump of the
+SDRAM controller's FPGA port registers, `md.l ffc25060 9`), the SD handoff
+(with the `ff706014` readback) and the console handoff, ending with
+`==== RISC-V SoC output follows ====`. Failures print `FAILED:` with the
+reason, and the board then continues with its normal boot. The **HPS LED**
+(`HPS_GPIO53`) is lit while the script runs and
+blinks at 0.5 Hz once the ARM is parked, so it shows the ARM is alive after
+the console belongs to the RISC-V SoC; it stays as it was if the preloader
+didn't configure that pin as a GPIO.
+
+The handoff, HDMI, DDR3, SD reads, and bare-metal Doom have been exercised on
+a DE10-Nano booting from the stock Terasic card. Cyclone V does not document
+runtime changes to the `FLASHIO`, `GENERALIO` and `GPLMUX` pin-mux registers
+as supported. Cold power-cycle between attempts; a warm reset does not restore
+the pins. Keep the HPS watchdog from resetting the parked ARM.
+
+#### Steps
+
+The diagnostic's LEDs: LED 0 on entry; LED 7 when its RAM, CLINT and UART
+register checks pass, or LED 6 plus LED 0/1/2 for a RAM/timer/UART failure.
+While a menu test that could hang runs, the LEDs show its code (`0x20` DDR3,
+`0x10` SD, `0x08` HDMI from DDR3); press **KEY0** (reset) if it stays lit. Menu
+keys: `h` HDMI test pattern, `k` LEDs and KEY1, `s` SD card, `d` DDR3, `f`
+HDMI from a DDR3 frame buffer, `?` menu; other keys echo. Its output starts
+once the console is granted, so its LEDs show progress before that.
+
+Each step depends on the previous ones:
+
+1. **HPS boot.** With the stock Terasic card (or one prepared as in
+   [the steps below](#prepare-an-sd-card-and-run-a-binary-on-hardware)),
+   open the COM port and power the board. Expect the preloader banner and ARM
+   U-Boot; interrupt autoboot and check `fatls mmc 0:1` lists the FAT
+   partition.
+2. **FPGA load, console, clocks.** With the card in the PC as drive `D:`, run
+   `python util\prepare_program_sd.py --bringup --dry-run` to preview, then
+   rerun without `--dry-run`. Pass the card's drive letter after `--bringup`
+   if it isn't `D:`. It installs `build\bringup.rbf` as `fpga.rbf`
+   and the ARM `u-boot.scr`, and saves Terasic's script as
+   `u-boot.scr.terasic` (rename it back to boot Linux again). If the card
+   needs repartitioning, use the [bring-up card recovery command](#bring-up-card-recovery).
+   Eject the card, insert it, open the console, and power-cycle. Expect the
+   script's messages, `console handed to the RISC-V SoC`, then the
+   diagnostic's three `PASS` lines and menu, with LED 7 lit; typed characters
+   echo. Then `k`: LEDs count up and all light while KEY1 is held. LED 7 with
+   a silent console after the handoff message points at the console pin
+   handoff; no LEDs at all points at the FPGA load, core clock PLL or reset.
+   If `fpga load` fails after `fpga.rbf` is read, check SW10 and use the
+   compressed FPP image from `make fpga-rbf`. The script prints the FPGA
+   manager and configuration-pin status on a load failure.
+3. **HDMI.** Connect a monitor. The diagnostic shows the built-in test pattern
+   (CTRL[3]), which needs no DDR3. The startup lines should read
+   `PASS ADV7513 setup finished` and `PASS ADV7513 acknowledged every I2C
+   write`; `h` reruns the setup and checks the frame rate. Expect colour bars
+   (white, yellow, cyan, green, magenta, red, blue, black, repeating), a
+   black-to-white ramp at the bottom and a one-pixel white outline at all four
+   edges, which shows the 640x480 timing is complete. An I2C NACK points at
+   the ADV7513 pins or its power-up; a pattern with no sync on the monitor
+   points at the pixel clock, sync or data pins.
+4. **DDR3 port.** Run `d`. This design uses one 128-bit Avalon-MM
+   FPGA-to-SDRAM port (port 0). The preloader must map its command and FIFO
+   ports. The ARM script verifies that mapping and releases the port from
+   reset (`fpgaportrst` at `ffc25080`, mask `0x133`). If the script reports a
+   port failure, skip this test; a stalled access leaves LED `0x20` lit.
+   Expect two 1 MiB pattern passes with their times. If it hangs, send the
+   SDRAM port register dump the script printed under `HPS [3/5]`; the fix is a preloader with this design's
+   port settings (the `hps_isw_handoff` directory alone isn't enough, because
+   its HPS has SD and UART0 disabled).
+5. **SD handoff.** `s` should show the grant, `PASS` for 4-bit initialization
+   and the MBR read, the partition table, and a 1 MiB read speed (about
+   9.5 MiB/s in simulation). If initialization fails after a grant, the
+   runtime pin-mux change is the first suspect.
+6. **HDMI from DDR3.** `f` reruns the DDR3 test, draws a 320x240 frame buffer
+   in DDR3 and page-flips it at 2x. Expect eight bars over the full screen,
+   `PASS page flip latched` and no underflow for one second.
+7. **Normal boot.** Replace `fpga.rbf` with the SPL `build\fpga.rbf` and add
+   the RISC-V `u-boot.img`, `boot.scr` and program (see below; `make
+   uart-echo-uboot-sd` builds a complete echo card). After the handoff, RISC-V
+   SPL and U-Boot print on the same COM port and the echo program answers
+   typed lines.
+8. **Doom.** Install it on the same card with the [Doom setup below](#run-doom-on-the-board).
+
+#### Optional: JTAG
+
+Without the USB-Blaster II the board loses only JTAG features: SignalTap
+logic analysis, `.sof` programming, the JTAG UART mirror and System Console.
+On a host with the driver (Quartus Programmer, **USB-Blaster II**, **JTAG**,
+**Auto Detect**, assign the `.sof` to the Cyclone V FPGA, device 2; or
+`python util\program_fpga.py --cable 1 build\bringup.sof`), a volatile `.sof`
+load replaces the card's image until the next power cycle. A JTAG-loaded SoC
+gets no grants from the ARM: switch **SW0** up and use `juart-terminal` as the
+console, and boot the ARM with `riscv_sd=no riscv_console=no` or an empty FAT.
+`openFPGALoader` can also load an RBF over the USB-Blaster II on hosts
+without Intel's driver. See the [Terasic DE10-Nano User Manual][de10-manual],
+sections 3.1 to 3.2, for JTAG and the `MSEL` switches.
+
+`sw/tests/onchip/05_bringup.c` also runs in the simulator, where the SD card is
+always granted: `build\soc-sim\soc_sim.exe +boot=build\sw\bringup\bringup.bin
+--sd-image build\sw\uart-echo-uboot.img` (build it with `make -C
+sw/tests/onchip bringup`).
 
 [de10-manual]: https://www.terasic.com.tw/attachment/archive/1046/DE10-Nano_User_manual.pdf
 
-### Prepare a shield SD card and run a binary on hardware
+### Prepare an SD card and run a binary on hardware
 
-Use the **SPI SD slot on the shield**, not the DE10-Nano's HPS microSD slot.
-Before starting the normal SPL image, the HPS must initialize the board DDR3
-and enable the FPGA-to-SDRAM port. No ARM application is required, but the
-FPGA image does not perform that initialization. Keep the FPGA's DDR3 window
-free from HPS allocations while running a payload.
+The RISC-V SoC uses the DE10-Nano's onboard microSD slot, which is wired to the
+HPS. The ARM side boots from the card first, then lends the SD and console
+pins to the FPGA through LoanIO:
 
-With the [firmware build tools](#building-firmware), `mkimage`, and
-mtools on `PATH`, run `make uart-echo-uboot-sd` and write
-`build\sw\uart-echo-uboot.img` **as a disk image** to the card with an imaging
-tool. Confirm the target removable drive first; imaging replaces its contents.
-Insert it in the shield, program the normal `.sof`, and use the FPGA UART.
-The `> ` prompt and echo exercise the shield SD boot path, DDR3 and UART.
+1. The Cyclone V boot ROM loads the HPS preloader from the `0xA2` partition;
+   the preloader initializes DDR3 and the FPGA-to-SDRAM port and starts ARM
+   U-Boot.
+2. ARM U-Boot sources `u-boot.scr` from FAT partition 1 (`mmc 0:1`). The
+   script ([above](#what-the-arm-boot-script-does)) loads `fpga.rbf`, hands
+   over the SD card and console, and parks the ARM core.
+3. The RISC-V core waits in SPL until it sees the SD grant, then initializes
+   the card from scratch and boots RISC-V U-Boot, which runs the RISC-V
+   `boot.scr`, also on the FAT partition.
+
+The FAT root of a working card therefore holds:
+
+| File | From | Used by |
+| -- | -- | -- |
+| `u-boot.scr` | `make hps-script` (`build\hps\u-boot.scr`) | ARM U-Boot |
+| `fpga.rbf` | `make fpga-rbf` (`build\fpga.rbf`) | ARM U-Boot (FPGA load) |
+| `u-boot.img` | `sw\uboot\u-boot.img` | RISC-V SPL, if raw sector `0x100` has no image |
+| `boot.scr` | `mkimage -A riscv -T script` | RISC-V U-Boot |
+| `program.bin` and data files | your build | RISC-V `boot.scr` |
+
+There are two ways to get the HPS preloader and ARM U-Boot onto a card:
+
+- **Reuse the Terasic card** (or the DE10-Nano image from Terasic's CD). It
+  already has the `0xA2` partition and FAT as partition 1. Copy the files
+  above to its FAT partition (`prepare_program_sd.py --card`, below). The
+  helper saves Terasic's `u-boot.scr` as `u-boot.scr.terasic`; rename it back
+  to return to Linux.
+- **Build an image** with the preloader copied in: pass the Terasic card image
+  (or a raw dump of its `0xA2` partition) as `HPS=` or `--hps`, for example
+  `make uart-echo-uboot-sd HPS=C:\path\to\DE10_Nano_LXDE.img`. The HPS
+  preloader must use the normal 3.3 V SD configuration (no UHS voltage switch)
+  and release and map this design's FPGA-to-SDRAM port; [bring-up step
+  4](#steps) checks this.
+
+Card preparation:
+
+1. Plan the partition sizes without writing to a disk. Use a mounted card
+   drive letter or substitute `--size-mib 7630` to plan offline. Repeat
+   `--fat-file` for boot images and supporting files, and use `--rootfs` to
+   check a raw ext4 image fits:
+
+   ```powershell
+   python util\plan_de10_sd.py --drive E: --fat-file build\fpga.rbf --fat-file build\program.bin
+   ```
+
+2. Build a starter image with the [firmware build tools](#building-firmware),
+   `mkimage`, and mtools on `PATH`: `make uart-echo-uboot-sd HPS=...` writes
+   `build\sw\uart-echo-uboot.img` with the [card layout](#sd-card-layout),
+   including `u-boot.scr` and `build\fpga.rbf` if it exists. Write it **as a
+   disk image** with an imaging tool after confirming the target removable
+   drive; imaging replaces its contents.
+3. For the default SW10 setting, the FPGA image must be a **compressed, full
+   FPP** RBF: `make fpga-rbf` (or
+   `quartus_cpf -c -m FPP -o bitstream_compression=on DE10Nano.sof fpga.rbf`).
+
+On power-up the ARM messages, then the `> ` prompt of the echo program on
+the same COM port, exercise the handoff, SD boot path, DDR3 and UART.
 
 For another bare-metal binary linked at `0x10000000`, the helper can copy
-`u-boot.img`, `program.bin`, and an autoboot `boot.scr` to an existing MBR/FAT32
-card. Alternatively it can create a fresh MBR/FAT32 `.img` file for a disk imager:
+`u-boot.img`, `program.bin`, an autoboot `boot.scr`, the ARM `u-boot.scr` and
+(with `--fpga-image`) `fpga.rbf` to the FAT partition of an existing card, or create a fresh card `.img` file for a disk imager:
 
 ```powershell
-python util\prepare_program_sd.py C:\path\to\program.bin --card E:\
-python util\prepare_program_sd.py C:\path\to\program.bin --image build\program-sd.img
+python util\prepare_program_sd.py C:\path\to\program.bin --card E: --overwrite
+python util\prepare_program_sd.py C:\path\to\program.bin --image build\program-sd.img --hps C:\path\to\terasic.img
 ```
 
-Use the correct drive letter and add `--overwrite` to update existing boot
-files or replace an image. The helper does not format or image physical drives.
-Copy mode needs `mkimage`; image mode also needs mtools. For manual launch
-instead of autoboot, copy only the binary to a card that already boots U-Boot
-and use the prompt commands below.
+A bare drive letter is checked to be a removable, non-system disk whose
+layout can boot the board: an MBR partition table, an HPS `0xA2` partition,
+and the drive itself being FAT partition 1. `C:` is always refused as a card
+target, before any Windows disk query. The layout check uses Windows'
+partition list; run as administrator to also check the raw MBR entry order.
+A staging directory path skips the physical disk checks. The FPGA
+image defaults to `build\fpga.rbf` (`--fpga-image` overrides it), and
+`--bringup` installs just `build\bringup.rbf` and the ARM script for
+[board bring-up](#steps). The diagnostic program is in the bitstream's boot
+ROM, so it needs no separate `program.bin`. Add `--overwrite` to update
+existing boot files (such as Terasic's `u-boot.scr`, which is first saved as
+`u-boot.scr.terasic`) or replace an image. `--dry-run` reports the detected
+layout, input files, tools and planned writes without changing the card or
+creating an image. It cannot test that the card will accept writes.
 
-To load different programs without reimaging the card, use a single
-**MBR/FAT32** partition and copy `sw\uboot\u-boot.img` plus the payload's
-`.bin` to its root. With no `boot.scr`, U-Boot leaves a serial prompt; on the
-starter card, interrupt autoboot to bypass its echo script. For a raw RV32
-bare-metal program linked to run at `0x10000000` with its entry at the first
-byte (the repository's `sw/common/ld/ddr3.ld` and `sw/common/crt0.s` convention):
+#### Bring-up card recovery
+
+If the card has a drive letter but the layout check fails, **back up the
+card** and use an Administrator PowerShell. Pass the target drive letter
+explicitly and an uncompressed Terasic card image (or a raw dump of its
+`0xA2` partition). Install a version of
+[Raspberry Pi Imager](https://www.raspberrypi.com/documentation/computers/imager.html)
+that supports `--cli` on Windows. If `rpi-imager.exe` is not on `PATH`, pass
+its full path with `--imager`:
+
+```powershell
+python util\prepare_program_sd.py --bringup D: --reimage-from "C:\path\to\terasic.img" --dry-run
+```
+
+Confirm the disk number, model and size in the preview, then rerun without
+`--dry-run`. If the layout already passes, this only copies the FPGA image
+and script. Otherwise it **erases the entire selected card** and writes a
+64 MiB bring-up image with FAT32 as MBR entry 1, the recovered HPS boot data
+in entry 2 (`0xA2`), and the diagnostic FPGA image already installed. The
+rest of the card stays unallocated. If the card has no drive letter at all,
+restore the uncompressed Terasic disk image with a disk imager first and use
+the letter Windows assigns.
+
+#### Update existing boot files
+
+To refresh an already-prepared FAT volume without touching `boot.scr`, the
+program, or supporting files, use `--update-fat`. It installs the RISC-V
+`u-boot.img`, the FPGA image as `fpga.rbf` and the ARM `u-boot.scr`. Use `--update-program` to
+replace just `program.bin` when the existing boot script already loads it:
+
+```powershell
+python util\prepare_program_sd.py --update-fat E: --overwrite
+python util\prepare_program_sd.py C:\path\to\program.bin --update-program E: --overwrite
+```
+
+These copy modes do not touch the partition table, HPS bootloader, or Linux
+root filesystem. All modes except `--update-program` need `mkimage`; building
+a disk image (including recovery) also needs mtools.
+
+Use `--payload` to install a program with its own RISC-V `boot.scr` and any
+supporting files. Put them in a dedicated directory laid out as they should
+appear on the FAT partition. The installer preserves subdirectories and adds
+the common boot files; don't include `fpga.rbf`, `u-boot.img`, or the ARM
+`u-boot.scr` in the payload. It doesn't remove files from previous installs.
+
+```powershell
+python util\prepare_program_sd.py --payload build\my-program --overwrite --dry-run
+python util\prepare_program_sd.py --payload build\my-program --overwrite
+```
+
+The card defaults to `D:`; use `--card E:` to change it. Omit `--overwrite`
+to refuse to replace existing files.
+
+For manual launch instead of autoboot, copy the binary to the FAT partition of
+a card that already boots RISC-V U-Boot. With no `boot.scr`, U-Boot leaves a
+console prompt; on the starter card, interrupt autoboot to bypass its echo
+script. For a raw RV32 bare-metal program linked to run at `0x10000000` with
+its entry at the first byte (the repository's `sw/common/ld/ddr3.ld` and
+`sw/common/crt0.s` convention):
 
 ```text
 fatls mmc 0:1
@@ -638,6 +888,9 @@ the stack and U-Boot's working memory. An ELF or Linux image needs its own
 loader or boot procedure. See [SD boot image format](#sd-boot-image-format)
 for raw-sector boot and why payloads at the DDR3 base should go through U-Boot.
 
+The checked-in HDL includes the generated LoanIO interfaces alongside the
+existing DDR3 IP. Full Platform Designer regeneration with Quartus 25.1
+on Windows needs the WSL-backed Nios II tools for the HPS DDR sequencer.
 ### Run firmware with a UART console (Verilator)
 
 Install GNU Make and a native GCC/Clang C++17 compiler (MinGW-w64 GCC on
@@ -698,26 +951,22 @@ to build the default boot program, or pass `--boot-rom` to use a custom one.
 python util\run_soc_sim.py build\sw\tests\ddr3\10_uart_echo.bin --preloaded
 ```
 
-On Windows, the launcher opens a window that shows what the shield's
-Waveshare 3.5" TFT would show. Pass `--nodisplay` to run headless. When
-invoking `soc_sim.exe` directly, the window is off unless you pass `--display`.
-The runner models the ILI9486 and decodes the shield's display SPI words
-with or without the window, so this choice does not change the boot checkpoint.
-The window refreshes at most about 30 times a second and shows white until
-`SLPOUT` and `DISPON`. When the run ends, the window stays open until you close
-it; closing it earlier stops the simulation.
+On Windows, the launcher opens a window that shows the 640x480 HDMI output.
+Pass `--nodisplay` to run headless. When invoking `soc_sim.exe` directly, the
+window is off unless you pass `--display`. The runner rebuilds the image from
+the scanout pins with or without the window, so this choice does not change
+the boot checkpoint. The window refreshes at most about 30 times a second and
+shows black until the firmware enables scanout. When the run ends, the window
+stays open until you close it; closing it earlier stops the simulation.
 `build\sw\tests\ddr3\11_display_demo.bin` draws color bars and a bouncing box
-through the framebuffer DMA:
+with double-buffered page flips:
 
 ```powershell
 python util\run_soc_sim.py build\sw\tests\ddr3\11_display_demo.bin
 ```
 
 RTL simulation runs at about 0.2% of real time (roughly 150k core cycles per
-second on a desktop PC), so the ILI9486's 120 ms power-on waits take about a
-minute each and a full-frame SPI transfer about a minute and a half. Present
-small damage rectangles where possible.
-
+second on a desktop PC), so one 60 Hz frame takes several seconds.
 For a quicker echo smoke test without U-Boot, use the small `bootloader_sd`
 test loader in place of the default ROM:
 
@@ -739,9 +988,10 @@ Tests can still use their own smaller firmware: pass `+boot=<on-chip.bin>`
 to override the default SPL in the Verilator runner, or use the existing boot
 RAM initialization override in SVUnit. For debugging without SD boot use
 `+boot=build\sw\bootloader\bootloader_preloaded.bin --ddr <program.bin>`.
-The runner models SPI SD reads and the DDR3 Avalon port, not DRAM timing.
-It bridges UART at the pin level, using the divisor and frame format (`LCR`)
-programmed into the 16550; firmware and U-Boot use 8N1.
+The runner models a native-mode SD card backed by the `--sd-image` file
+(1- and 4-bit; writes change only the in-memory copy), grants it to the FPGA at reset, and models
+the DDR3 Avalon port, not DRAM timing. It connects the UART console stream
+(the serial console on hardware) to stdin and stdout.
 
 ## Large programs
 
@@ -794,25 +1044,71 @@ configuration changes.
 
 ### Doom
 
+#### Run Doom on the board
+
+Reuse a bootable Terasic microSD card with FAT32 as MBR partition 1 and the
+stock HPS preloader and ARM U-Boot in the `0xA2` partition. No formatting or
+USB-Blaster is needed. If the card is blank or fails the layout check, use
+[card recovery](#bring-up-card-recovery) first.
+
 The [DoomGeneric](https://github.com/ozkl/doomgeneric) submodule supplies the
 GPL-licensed engine, not the game data. Supply your own Doom-compatible IWAD
 up to 32 MiB, such as `freedoom1.wad` from [Freedoom v0.13.0](https://github.com/freedoom/freedoom/releases/tag/v0.13.0).
 WAD files are ignored by Git and are not needed to compile the engine.
 
+From the repository root, with the [firmware build tools](#building-firmware),
+Quartus, U-Boot's `mkimage`, and mtools (`mformat`, `mcopy`) on `PATH`:
+
 ```powershell
-git submodule update --init third_party/doomgeneric
-make doom
-make doom-sd WAD=path/to/freedoom1.wad
+git submodule update --init --recursive
+make fpga BOOT_ROM=spl
+make fpga-rbf
+make doom-sd "WAD=C:\path\to\freedoom1.wad"
 ```
 
-`make doom` produces `build/sw/doom/doom.bin`. With `mkimage` and mtools on
-`PATH`, `make doom-sd` also produces `build/sw/doom/doom-sd.img`. Write that
-image to the SD card, or copy `sw/uboot/u-boot.img`, the generated `boot.scr`
-and `doom.bin`, and the IWAD as `doom/game.wad` to an existing MBR/FAT32 card.
-U-Boot loads the executable and IWAD into separate DDR3 regions, then jumps to
-the executable. Doom reads the IWAD from RAM without Linux or a FAT driver.
+Skip the FPGA build if you already have this design's normal `build\fpga.rbf`
+with SPL, not `build\bringup.rbf`. If Quartus isn't on `PATH`, pass
+`QUARTUS_BIN=C:/altera/25.1std/quartus/bin64/` to both FPGA commands.
+`make doom-sd` builds the payload and also creates `build\sw\doom\doom-sd.img`.
+Do **not** write that image over a working Terasic card: it omits the HPS
+bootloader unless you pass `HPS=<file>`. Instead, insert the card into the PC
+and install the files on its existing FAT partition:
 
-For the simulator, preload both files to bypass the slow SPI card transfer:
+```powershell
+python util\prepare_program_sd.py --doom --dry-run
+python util\prepare_program_sd.py --doom
+```
+
+The target defaults to `D:`; use `--doom E:` for a different drive. Confirm the
+target and planned files in the preview. `--doom` replaces the common boot
+files and Doom payload, backs up the original Terasic `u-boot.scr` when
+present, and leaves the partitions unchanged.
+
+Eject the card, insert it with power off, and connect HDMI and the mini-USB
+**UART** port next to Ethernet. Set SW10 switches 1–5 to **ON, OFF, ON, OFF,
+ON**. Install pySerial (`python -m pip install pyserial`) and open the console
+before powering on:
+
+```powershell
+python -m serial.tools.miniterm COM3 115200
+```
+
+Replace `COM3` with the COM port Windows assigned. Expect the HPS handoff
+banner, RISC-V SPL and U-Boot, then `boot.scr` loading `doom.bin` and
+`doom/game.wad` into DDR3. On a stock Terasic card a raw MMC read error from
+SPL is expected if it continues into RISC-V U-Boot: SPL falls back to
+`u-boot.img` on FAT. If U-Boot reports `Reading file would overwrite reserved
+memory` for the IWAD, make sure the card is booting the updated U-Boot;
+older builds reserved 16 MiB of stack space and blocked the IWAD load.
+
+Doom shows its title screen on HDMI. On the UART terminal, use `w`/`s` to
+move, `a`/`d` to turn, `f` to fire, `e` or Space to use, `q` or Esc for the
+menu, and Enter to select. Terminal key repeat extends a held key. Audio,
+saves, and persistent configuration are not supported.
+
+#### Run Doom in the simulator
+
+Preload the executable and IWAD to skip SD card loading:
 
 ```powershell
 make doom-sim-image WAD=path/to/freedoom1.wad
@@ -825,11 +1121,9 @@ single-tic mode, so each frame advances the game by exactly one tic regardless
 of simulation speed and runs are repeatable. SD boot keeps the normal
 title-screen delay and real-time pacing.
 
-The port centers the 320x200 image on the TFT. Use the UART terminal
-(115200 baud on the board): `W`/`S` to move, `A`/`D` to turn, `F` to fire,
-`E` or Space to use, `Q` or Esc for the menu, and Enter to select. Send
-lowercase letters; terminal key repeat extends a held key. Audio, saves, and
-persistent configuration are not supported.
+The port centers the 320x200 image doubled to 640x400 on HDMI and presents
+each frame with a page flip at vertical blank. The simulator uses the same
+UART controls as the board.
 
 See [Profiling](#profiling) to record per-frame performance data from a
 Doom run.
@@ -846,9 +1140,16 @@ MMU Linux boots to a userspace echo terminal in the Verilator simulator; it has 
 
 `sw/linux/de10nano.dts` describes the platform: `riscv,clint0`, `sifive,plic-1.0.0` with M- and S-mode contexts (`interrupts-extended = <&cpu_intc 11 &cpu_intc 9>`, `riscv,ndev = <7>`), the `ns16550a` UART and 64 MiB of DDR3; the timebase is 50 MHz.
 
-To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work directory (outside OneDrive on Windows, for example `C:\tmp\rvlinux`) and run `util/build_linux.sh <work-dir>` from the repository root in a Linux or MSYS2 shell with `riscv-none-elf-gcc`, `ld.lld`, `make`, `gcc`, `bison`, `flex`, `bc`, `perl` and `cpio`. The bare-metal GNU linker cannot link the vDSO or the position-independent OpenSBI, so both use `ld.lld`; under MSYS2 the script also wraps the native Windows tools so Kbuild can parse their output. A full build takes about 15 minutes there. Outputs go to `build/linux/out`, including `linux-ddr.bin` (OpenSBI at offset 0, the kernel at 4 MiB). `python dv/verilator/check_linux.py` boots that image with `soc_sim` and checks the echo: the prompt appears after about 30–40 minutes of wall-clock time (about 2.3 s of guest time), and a typed line is echoed within seconds. On the board at 75 MHz the same boot should reach the prompt in a few seconds once the images are loaded from SD.
+To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work directory (outside OneDrive on Windows, for example `C:\tmp\rvlinux`) and run `util/build_linux.sh <work-dir>` from the repository root in a Linux or MSYS2 shell with `riscv-none-elf-gcc`, `ld.lld`, `make`, `gcc`, `bison`, `flex`, `bc`, `perl` and `cpio`. The bare-metal GNU linker cannot link the vDSO or the position-independent OpenSBI, so both use `ld.lld`; under MSYS2 the script also wraps the native Windows tools so Kbuild can parse their output. A full build takes about 15 minutes there. Outputs go to `build/linux/out`, including `linux-ddr.bin` (OpenSBI at offset 0, the kernel at 4 MiB). `python dv/verilator/check_linux.py` boots that image with `soc_sim` and checks the echo: the prompt appears after about 30–40 minutes of wall-clock time (about 2.3 s of guest time), and a typed line is echoed within seconds. On the board at 65 MHz the same boot should reach the prompt in a few seconds once the images are loaded from SD.
 
-Next steps are an SD boot path (U-Boot SPL loading `fw_jump.bin` and the kernel), BusyBox with a Linux C library, two userspace processes with distinct mappings, and then the SD block driver, display and input for Doom. Linux has no RERI driver yet, so error records need a small platform driver or must be read from M-mode firmware. Other platform gaps:
+The target is to boot Linux by default from microSD: SPL starts RISC-V U-Boot,
+which loads OpenSBI and the kernel. Linux would start with an initramfs or
+mount a root filesystem from microSD. Ethernet and a usable Linux userspace
+are next priorities. The Linux version of Doom
+will need display and input support and access to its IWAD from storage; the
+bare-metal port remains useful for bring-up. Linux has no RERI driver yet, so
+error records need a small platform driver or must be read from M-mode
+firmware. Other platform gaps:
 - SD data CRC16 is captured but not checked.
 - There is no ECC on DDR3 or on the FPGA memories.
 
@@ -866,16 +1167,18 @@ and a flat `.bin`. Programs in `sw/tests/onchip` and `sw/bootloader` run from
 the boot RAM (`sw/common/ld/onchip.ld`). Programs in `sw/tests/ddr3` and
 `sw/apps` are linked at `0x10000000` (`sw/common/ld/ddr3.ld`) and are loaded
 by U-Boot, `bootloader_sd`, or the simulator's `--preloaded` mode. Most early
-tests report progress on the LEDs; newer ones use the UART at 115200 baud.
+tests report progress on the LEDs; newer ones use the UART console.
 
 ### Bring-up diagnostic
 
 `sw/tests/onchip/05_bringup.c` is the first program to run on new hardware.
-`make fpga BOOT_ROM=bringup` builds it into the boot ROM. It checks the boot
-RAM, the CLINT timer and the UART registers without DDR3 or the SD card,
-prints PASS/FAIL lines, then echoes typed characters. See
-[Program the DE10-Nano](#program-the-de10-nano-and-run-the-first-diagnostic)
-for the LED codes.
+`make fpga BOOT_ROM=bringup` (or `make fpga-swap-rom BOOT_ROM=bringup` after a
+compile) builds it into the boot ROM. It checks the boot RAM, the CLINT timer
+and the UART registers, shows the HDMI test pattern, then offers a console
+menu of HDMI, LED/key, SD card, DDR3 and DDR3 frame-buffer tests on the
+serial console. On the board, copy its RBF (`build\bringup.rbf`) to the card
+as `fpga.rbf`; the ARM boot script loads it and grants the console. See
+[Board bring-up](#board-bring-up) for the LED codes and the bring-up steps.
 
 ### On-chip tests (`sw/tests/onchip`)
 
@@ -884,10 +1187,10 @@ for the LED codes.
 | `00_led123.c`, `led_123.c` | Writes 1, 2, 3 to the LEDs; the simplest smoke test |
 | `01_debug.c` | Writes 8- to 64-bit values to the DEBUG RAM and reads them back |
 | `02_debug_sweep.c` | Fills and checks the start and end of the DEBUG RAM |
-| `03_sdcard.c` | Reads SD sector 0 into the DEBUG RAM |
+| `03_sdcard.c` | Initializes the SD card in 4-bit mode and checks the signature of sector 0 |
 | `04_ddr3_sweep.c` | Writes and checks the first and last words of DDR3 |
 | `05_bringup.c` | Hardware bring-up diagnostic (above) |
-| `09_framebuffer.c` | Presents RGB565 and XRGB8888 rectangles through the display DMA, including the selective cache clean |
+| `09_framebuffer.c` | Flips a small RGB565 image onto HDMI, checking the cache clean, the FRONT register and scanout underflow |
 
 ### DDR3 tests (`sw/tests/ddr3`)
 
@@ -898,7 +1201,7 @@ for the LED codes.
 | `07_ras.c` | Exercises error reporting: access faults, RERI records and their PLIC interrupts |
 | `08_cache_stress.c` | Runs code and data larger than the L1s and L2 to stress fills, writebacks and flushes |
 | `10_uart_echo.c` | Prints `> ` and echoes UART input; the default SD and simulator smoke test |
-| `11_display_demo.c` | Draws color bars and a bouncing box through the framebuffer DMA |
+| `11_display_demo.c` | Draws color bars and a bouncing box on HDMI with double-buffered page flips |
 | `12_smode_uart_interrupt.c` | Handles the UART interrupt in supervisor mode through PLIC context 1 |
 
 ### Applications (`sw/apps`)
@@ -909,7 +1212,7 @@ for the LED codes.
 | `blinky` | Counts on the LEDs |
 | `timer` | Steps a Fibonacci sequence on the LEDs once a second using the `time` CSR |
 | `ddr3_test` | Writes a few DDR3 words and shows them on the LEDs |
-| `demo` | Display and button demo using raw ILI9486 commands |
+| `demo` | Shows the push buttons on the LEDs and a moving pattern (KEY0) or noise on HDMI |
 | `demo_uart` | UART and `printf` output test |
 | `dungeon_crawler` | Start of a text adventure over the UART |
 
@@ -919,7 +1222,6 @@ for the LED codes.
 | --- | --- |
 | `bootloader_sd.c` | Loads a `mkimage` payload from raw SD sector `0x100` into DDR3, checks its CRCs and runs it (see [SD boot image format](#sd-boot-image-format)) |
 | `bootloader_preloaded.c` | Jumps straight to `0x10000000`, for programs the simulator preloads into DDR3 |
-| `bootloader_fast.c` | Copies the first SD sectors to DDR3 and runs them |
 | `bootloader_sdtest.c` | Finds `BLINKY.BIN` on a FAT32 card, loads it to DDR3 and runs it |
 | `bootloader.c` | Older SD card and DDR3 self-test with an on-screen console |
 
