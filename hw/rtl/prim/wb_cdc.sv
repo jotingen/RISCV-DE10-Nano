@@ -2,17 +2,16 @@ import wishbone_pkg::*;
 
 // Pipelined Wishbone bridge between two unrelated clock domains.
 //
-// Slave side (s_*, s_clk): writes are posted and acknowledged the cycle after
-// they are accepted; reads are forwarded and acknowledged when the far side
-// answers, with one read outstanding at a time. The bridge stalls while a read
-// is outstanding, so terminations stay in request order. Tags are echoed from
-// the slave-side request. A posted write that the far slave terminates with
-// Err or Rty is dropped: only reads report errors back.
+// Slave side (s_*, s_clk): reads and non-posted writes are forwarded and
+// acknowledged when the far side answers, with one outstanding at a time.
+// Posted writes (the default) are acknowledged after acceptance; far-side
+// Err or Rty on those writes is dropped. Tags are echoed from the request.
 //
 // Master side (m_*, m_clk): requests are replayed one at a time; Cyc is held
 // from the strobe until the termination.
 module wb_cdc #(
-  parameter int ADDR = 2
+  parameter int ADDR = 2,
+  parameter bit POST_WRITES = 1'b1
 ) (
   input  logic                   s_clk,
   input  logic                   s_rst,
@@ -42,17 +41,17 @@ module wb_cdc #(
   xrsp_t rsp_in, rsp_out;
   logic  req_full, req_empty, req_pop;
   logic  rsp_empty, rsp_pop, rsp_push;
-  logic  accept, read_pending;
+  logic  accept, wait_term;
   logic  ack, err, rty, tga, tgd;
   logic [3:0]  tgc;
   logic [31:0] rdata;
 
   // Slave (near) side
-  assign s_rsp = '{Stall: req_full || read_pending, Ack: ack, Err: err, Rty: rty,
+  assign s_rsp = '{Stall: req_full || wait_term, Ack: ack, Err: err, Rty: rty,
                    Data: rdata, Tga: tga, Tgd: tgd, Tgc: tgc};
-  assign accept  = s_req.Cyc && s_req.Stb && !req_full && !read_pending;
+  assign accept  = s_req.Cyc && s_req.Stb && !req_full && !wait_term;
   assign req_in  = '{We: s_req.We, Sel: s_req.Sel, Adr: s_req.Adr, Data: s_req.Data};
-  assign rsp_pop = read_pending && !rsp_empty;
+  assign rsp_pop = wait_term && !rsp_empty;
 
   always_ff @(posedge s_clk) begin
     ack   <= 1'b0;
@@ -61,18 +60,18 @@ module wb_cdc #(
     rdata <= '0;
     if (accept) begin
       {tga, tgd, tgc} <= {s_req.Tga, s_req.Tgd, s_req.Tgc};
-      if (s_req.We) ack <= 1'b1;
-      else          read_pending <= 1'b1;
+      if (POST_WRITES && s_req.We) ack <= 1'b1;
+      else                        wait_term <= 1'b1;
     end
     if (rsp_pop) begin
       ack   <= rsp_out.Ack;
       err   <= rsp_out.Err;
       rty   <= rsp_out.Rty;
       rdata <= rsp_out.Data;
-      read_pending <= 1'b0;
+      wait_term <= 1'b0;
     end
     if (s_rst) begin
-      {ack, err, rty, read_pending} <= '0;
+      {ack, err, rty, wait_term} <= '0;
       {tga, tgd, tgc} <= '0;
     end
   end
@@ -95,8 +94,8 @@ module wb_cdc #(
                    Data: m_cur.Data, Tga: 1'b0, Tgd: 1'b0, Tgc: '0};
   assign req_pop  = !m_busy && !req_empty;
   assign m_term   = m_cyc && !m_stb && (m_rsp.Ack || m_rsp.Err || m_rsp.Rty);
-  // Only one read is ever in flight, so the response FIFO cannot overflow.
-  assign rsp_push = m_term && !m_cur.We;
+  // Only one response-consuming transaction is in flight.
+  assign rsp_push = m_term && (!POST_WRITES || !m_cur.We);
   assign rsp_in   = '{Ack: m_rsp.Ack, Err: m_rsp.Err, Rty: m_rsp.Rty, Data: m_rsp.Data};
 
   always_ff @(posedge m_clk) begin

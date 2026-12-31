@@ -74,6 +74,11 @@ set_clock_groups -asynchronous \
 set_false_path -to [get_ports {HDMI_TX_CLK HDMI_TX_DE HDMI_TX_HS HDMI_TX_VS HDMI_TX_D[*] HDMI_I2C_SCL HDMI_I2C_SDA}]
 set_false_path -from [get_ports {HDMI_TX_INT HDMI_I2C_SDA}]
 
+# SPI uses the 50 MHz logic clock and samples MISO on the selected SCK edge.
+# Minimum half period is 40 ns; reserve at least 20 ns for the module and wires.
+set_max_delay -from [get_clocks FPGA_CLK2_50] -to [get_ports {W5500_SCK W5500_MOSI W5500_CS_N}] 10.0
+set_max_delay -from [get_ports W5500_MISO] -to [get_clocks FPGA_CLK2_50] 10.0
+set_false_path -from [get_ports W5500_INT_N]
 
 
 #**************************************************************

@@ -7,6 +7,7 @@ hw/rtl/prim/rst_sync.sv
 hw/rtl/prim/async_fifo.sv
 hw/rtl/mem/ddr3_line_arb.sv
 hw/rtl/periph/display/hdmi_display.sv
+hw/rtl/periph/spi/de10_pio_spi.sv
 hw/rtl/prim/wb_cdc.sv
 hw/rtl/prim/ras_event_cdc.sv
 hw/rtl/prim/tick_cdc.sv

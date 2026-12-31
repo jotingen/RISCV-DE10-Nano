@@ -34,6 +34,13 @@ inout wire [3:0]      HPS_SD_DAT,
 // HPS UART0 pins (the USB-UART console), lent to the FPGA after boot.
 inout wire            HPS_UART_RX,
 inout wire            HPS_UART_TX,
+// External W5500 on FPGA GPIO_0 (JP1); not the onboard HPS RJ45.
+output logic          W5500_SCK,
+output logic          W5500_MOSI,
+input  logic          W5500_MISO,
+output logic          W5500_CS_N,
+input  logic          W5500_INT_N,
+output logic          W5500_RESET_N,
 `endif
 
 //////////// KEY //////////
@@ -315,10 +322,11 @@ rst_sync #(.STAGES(6)) core_rst_sync (
 // Peripheral-domain signals that cross into the core.
 riscv_pkg::ras_error_t uart_ras_error_p, sdcard_ras_error_p;
 riscv_pkg::ras_error_t cpu_ras_error, uart_ras_error, ddr3_ras_error, sdcard_ras_error;
-logic uart_irq_p;
+logic uart_irq_p, sdcard_irq_p, sdcard_irq, display_irq, keys_irq;
 logic mtime_tick;
 
 bit_sync uart_irq_sync (.clk(clk), .d(uart_irq_p), .q(IRQ[0]));
+bit_sync sdcard_irq_sync (.clk(clk), .d(sdcard_irq_p), .q(sdcard_irq));
 
 ras_event_cdc uart_ras_cdc (
   .src_clk(periph_clk), .src_rst(periph_rst), .src_event(uart_ras_error_p),
@@ -463,10 +471,12 @@ assign rvfi_csr_minstret_wmask = '0;
 assign rvfi_csr_minstret_rdata = '0;
 assign rvfi_csr_minstret_wdata = '0;
 
-  // CLINT, PLIC, and the hart/SoC RERI error banks.
+  // CLINT, PLIC, the hart/SoC RERI banks, and the Ethernet PIO SPI port.
   soc_sys sys (
     .clk(clk),
     .rst(rst),
+    .periph_clk(periph_clk),
+    .periph_rst(periph_rst),
     .bus_req(mmc_sys_data),
     .bus_rsp(sys_mmc_data),
     .hart_ras_error(cpu_ras_error),
@@ -474,6 +484,17 @@ assign rvfi_csr_minstret_wdata = '0;
     .ddr3_ras_error(ddr3_ras_error),
     .sdcard_ras_error(sdcard_ras_error),
     .uart_irq(IRQ[0]),
+    .sdcard_irq(sdcard_irq),
+    .display_irq(display_irq),
+    .keys_irq(keys_irq),
+`ifdef SIM
+    .eth_miso(1'b0), .eth_int_n(1'b1),
+    .eth_sck(), .eth_mosi(), .eth_cs_n(), .eth_reset_n(),
+`else
+    .eth_miso(W5500_MISO), .eth_int_n(W5500_INT_N),
+    .eth_sck(W5500_SCK), .eth_mosi(W5500_MOSI),
+    .eth_cs_n(W5500_CS_N), .eth_reset_n(W5500_RESET_N),
+`endif
     .mtime_tick(mtime_tick),
     .mtime(mtime),
     .irq_software(irq_software),
@@ -665,7 +686,8 @@ assign rvfi_csr_minstret_wdata = '0;
     .rst(rst),
     .KEY(KEY),
     .bus_req(mmc_keys_data),
-    .bus_rsp(keys_mmc_data)
+    .bus_rsp(keys_mmc_data),
+    .irq(keys_irq)
   );
   
 `ifdef SOC_RUNNER
@@ -698,6 +720,7 @@ assign rvfi_csr_minstret_wdata = '0;
     .clean_last(framebuffer_clean_last),
     .clean_done(framebuffer_clean_done),
     .vblank_start(display_vblank_start),
+    .irq(display_irq),
     .pclk(periph_clk), .prst(periph_rst),
     .tx_clk(HDMI_TX_CLK), .tx_de(HDMI_TX_DE), .tx_hs(HDMI_TX_HS), .tx_vs(HDMI_TX_VS),
     .tx_d(HDMI_TX_D), .tx_int_n(HDMI_TX_INT),
@@ -788,7 +811,7 @@ assign rvfi_csr_minstret_wdata = '0;
   sd_host sdcard (
     .clk(periph_clk), .rst(periph_rst), .grant(sd_grant),
     .bus_req(mmc_sdcard_data_p), .bus_rsp(sdcard_mmc_data_p),
-    .ras_error(sdcard_ras_error_p),
+    .ras_error(sdcard_ras_error_p), .irq(sdcard_irq_p),
     .sd_clk(sd_clk), .sd_clk_oe(sd_clk_oe),
     .cmd_out(sd_cmd_out), .cmd_oe(sd_cmd_oe), .cmd_in(sd_cmd_in),
     .dat_out(sd_dat_out), .dat_oe(sd_dat_oe), .dat_in(sd_dat_in)

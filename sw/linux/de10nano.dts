@@ -16,6 +16,7 @@
 
 	aliases {
 		serial0 = &uart;
+		mmc0 = &sdcard;
 	};
 
 	cpus {
@@ -46,6 +47,12 @@
 		reg = <0x10000000 0x04000000>;
 	};
 
+	periph_clk: clock-50000000 {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <50000000>;
+	};
+
 	soc {
 		#address-cells = <1>;
 		#size-cells = <1>;
@@ -65,7 +72,7 @@
 			#interrupt-cells = <1>;
 			interrupt-controller;
 			interrupts-extended = <&cpu_intc 11>, <&cpu_intc 9>;
-			riscv,ndev = <7>;
+			riscv,ndev = <12>;
 		};
 
 		uart: serial@c3040000 {
@@ -78,6 +85,71 @@
 			current-speed = <115200>;
 			interrupt-parent = <&plic>;
 			interrupts = <1>;
+		};
+
+		sdcard: mmc@c4000000 {
+			compatible = "jotingen,de10-sd";
+			reg = <0xc4000000 0x400>;
+			interrupt-parent = <&plic>;
+			interrupts = <10>;
+			bus-width = <4>;
+			broken-cd;
+			disable-wp;
+		};
+
+		spi0: spi@c7000000 {
+			compatible = "jotingen,de10-pio-spi", "sifive,spi0";
+			reg = <0xc7000000 0x1000>;
+			interrupt-parent = <&plic>;
+			interrupts = <8>;
+			clocks = <&periph_clk>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			num-cs = <1>;
+			status = "okay";
+
+			ethernet@0 {
+				compatible = "wiznet,w5500";
+				reg = <0>;
+				spi-max-frequency = <10000000>;
+				interrupt-parent = <&plic>;
+				interrupts = <9>;
+			};
+		};
+
+		hdmi: display@c2000000 {
+			compatible = "jotingen,de10nano-hdmi";
+			reg = <0xc2000000 0x28>;
+			interrupt-parent = <&plic>;
+			interrupts = <11>;
+			status = "okay";
+		};
+
+		/* KEY0/KEY1 through the Altera PIO window of the keys block. */
+		keys_gpio: gpio@c1000010 {
+			compatible = "altr,pio-1.0";
+			reg = <0xc1000010 0x10>;
+			altr,ngpio = <2>;
+			/* IRQ_TYPE_EDGE_BOTH */
+			altr,interrupt-type = <3>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			interrupt-controller;
+			#interrupt-cells = <2>;
+			interrupt-parent = <&plic>;
+			interrupts = <12>;
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		key1 {
+			label = "KEY1";
+			/* KEY0 resets the FPGA design, so only KEY1 is a Linux input. */
+			gpios = <&keys_gpio 1 0>;
+			/* BTN_0 */
+			linux,code = <0x100>;
 		};
 	};
 };

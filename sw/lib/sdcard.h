@@ -15,6 +15,12 @@
 #define SDCARD_CMD        SDCARD_REG(0x10)
 #define SDCARD_RSP(n)     SDCARD_REG(0x14 + 4 * (n))
 #define SDCARD_RDLEN      SDCARD_REG(0x24)
+#define SDCARD_INT_STATUS SDCARD_REG(0x28)  // write 1 to clear [0], [1], [3]
+#define SDCARD_INT_ENABLE SDCARD_REG(0x2C)
+#define SDCARD_INT_CMD    (1u << 0)
+#define SDCARD_INT_DATA   (1u << 1)
+#define SDCARD_INT_READY  (1u << 2)         // live: granted and DAT0 high
+#define SDCARD_INT_GRANT  (1u << 3)
 
 #define SDCARD_ST_BUSY    0x3u
 #define SDCARD_ST_GRANT   (1u << 2)

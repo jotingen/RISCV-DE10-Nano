@@ -1,8 +1,8 @@
 # RISC-V SoC on the DE10-Nano FPGA
 
-This project implements a 32-bit RISC-V system-on-chip on the DE10-Nano FPGA. An RV32IMAC core with Sv32 virtual memory and M/S/U privilege modes uses Wishbone to access on-chip memory, cached DDR3, and peripherals: a 16550-compatible UART console on the board's USB-UART port, 640x480 HDMI output, the onboard microSD card in native 4-bit mode, and GPIO. No shield or USB-Blaster is needed: the HPS loads the FPGA image from the microSD card, then hands the card and serial console to the SoC. The board boots RISC-V U-Boot and runs bare-metal Doom from the card. OpenSBI and RISC-V Linux currently boot to a UART terminal in simulation only.
+This project implements a 32-bit RISC-V system-on-chip on the DE10-Nano FPGA. An RV32IMAC core with Sv32 virtual memory and M/S/U privilege modes uses Wishbone to access on-chip memory, cached DDR3, and peripherals: a 16550-compatible UART console, 640x480 HDMI output, the onboard microSD card in native 4-bit mode, and GPIO. The HPS loads the FPGA image from microSD, then hands the card and USB-UART console to the SoC. Linux support includes native SD, HDMI DRM/KMS, and an external W5500 Ethernet module on GPIO; the onboard RJ45 is not wired to the RISC-V. Linux has not yet been boot-tested on the physical board.
 
-Next goals: bring up Ethernet, boot a RISC-V Linux image from microSD by default, and run Doom as a Linux userspace application.
+Next goals: test Linux on the board, establish network access, and build a persistent root filesystem. See the [Linux roadmap](docs/linux-roadmap.md).
 
 **Start here:** [Run Doom on the board](#run-doom-on-the-board) with an existing Terasic card. For hardware diagnostics or a card that doesn't boot, see [Board bring-up](#board-bring-up).
 
@@ -189,7 +189,11 @@ The slot is wired to the HPS (ARM) pins, so the FPGA borrows it through the HPS 
 
 `hw/rtl/periph/gpio/led.sv` drives the eight board LEDs, and `keys.sv`
 debounces the board push buttons for software to read. `KEY0` also resets the
-SoC (see [Clocks and reset](#clocks-and-reset)).
+SoC (see [Clocks and reset](#clocks-and-reset)). The keys block also has an
+Altera PIO-compatible window, so Linux uses the upstream `gpio-altera` and
+`gpio-keys` drivers: a press or release of KEY1 raises PLIC source 12 and
+reports `BTN_0` on an evdev device. See
+[Device Register Mapping](#device-register-mapping).
 
 ### Error handling and interrupts
 
@@ -224,10 +228,10 @@ Records use the core's layout: `info_0[39:32]` is the unit, `[47:40]` the site a
 `hw/rtl/soc/ras/soc_sys.sv` contains the platform interrupt and error blocks on the data bus:
 
 - **CLINT** (`0x0200_0000`, sv-riscv `riscv_clint`): `msip` at `+0x0`, `mtimecmp` at `+0x4000`, `mtime` at `+0xBFF8`. `mtime` counts at 50 MHz and also drives the core's `time` CSR.
-- **PLIC** (`0x0C00_0000`, `plic.sv`): SiFive layout (priority at `+4*id`, pending at `+0x1000`, enable at `+0x2000`, threshold at `+0x200000`, claim/complete at `+0x200004`), two contexts, 7 sources, priorities 0 to 7. Sources: 1 UART; 2, 3 and 4 the hart RERI bank's low, high and platform signals; 5, 6 and 7 the SoC RERI bank's low, high and platform signals. Context 0 drives the M-mode external interrupt (MEIP); context 1 (enable at `+0x2080`, threshold at `+0x201000`, claim/complete at `+0x201004`) drives the S-mode external interrupt (SEIP), which M-mode delegates with `mideleg`. A claim from either context takes the source.
+- **PLIC** (`0x0C00_0000`, `plic.sv`): SiFive layout (priority at `+4*id`, pending at `+0x1000`, enable at `+0x2000`, threshold at `+0x200000`, claim/complete at `+0x200004`), two contexts, 12 sources, priorities 0 to 7. Sources: 1 UART; 2, 3 and 4 the hart RERI bank's low, high and platform signals; 5, 6 and 7 the SoC RERI bank's low, high and platform signals; 8 the SPI controller; 9 the W5500 INT#; 10 the SD host; 11 HDMI; 12 the keys. All sources are level-sensitive: each device holds its line while an enabled event is latched in its own status register, so a handler clears the device's status and then completes the claim. Context 0 drives the M-mode external interrupt (MEIP); context 1 (enable at `+0x2080`, threshold at `+0x201000`, claim/complete at `+0x201004`) drives the S-mode external interrupt (SEIP), which M-mode delegates with `mideleg`. A claim from either context takes the source.
 - **RERI banks** (`0xC600_0000` hart, `0xC600_1000` SoC; sv-riscv `riscv_reri`). Each bank asserts the signal chosen in its `control_0` (all off at reset) while its record is valid. Clear a record by writing `0x00030000` to `control_0 + 4` (`sinv`/`srdp`) and then complete the PLIC claim.
 
-The UART interrupt goes through the PLIC, so firmware must enable it in the UART's IER and enable PLIC source 1 (see `sw/tests/ddr3/06_uart_interrupt.c`; `12_smode_uart_interrupt.c` handles it in S-mode through context 1). `sw/tests/ddr3/07_ras.c` exercises the whole path: it triggers an access fault, reads the hart record, takes the PLIC interrupt, clears the record, and checks the SoC bank and status registers. `sw/include/riscv.h` defines the register addresses.
+The UART interrupt goes through the PLIC, so firmware must enable it in the UART's IER and enable PLIC source 1 (see `sw/tests/ddr3/06_uart_interrupt.c`; `12_smode_uart_interrupt.c` handles it in S-mode through context 1). The SD host, HDMI and keys follow the usual Linux pattern of a sticky write-1-to-clear `INT_STATUS` register and an `INT_ENABLE` mask (see [Device Register Mapping](#device-register-mapping)); `sw/tests/onchip/03_sdcard.c` and `09_framebuffer.c` take their interrupts through the PLIC. SD host writes are posted through the clock-domain bridge, so a handler reads `INT_STATUS` back after clearing it and before completing the claim. `sw/tests/ddr3/07_ras.c` exercises the whole path: it triggers an access fault, reads the hart record, takes the PLIC interrupt, clears the record, and checks the SoC bank and status registers. `sw/include/riscv.h` defines the register addresses.
 
 ### Repository layout
 
@@ -413,6 +417,8 @@ PLIC and RERI registers are described under
 |'hC200_0014 | STRIDE: source bytes per row, a multiple of 16|
 |'hC200_0018 | FRAMES: vertical blank counter|
 |'hC200_001C | BORDER: 0x00RRGGBB shown around the image|
+|'hC200_0020 | INT_STATUS (write 1 to clear): [0] vertical blank started, [1] page flip done, [2] line-fetch underflow|
+|'hC200_0024 | INT_ENABLE: [2:0] enables for INT_STATUS; the interrupt (PLIC source 11) is set while any enabled bit is|
 
 The output is always 640x480 at 60 Hz. The source image is centred; its width
 must be a multiple of 8 (RGB565) or 4 (XRGB8888) and its scaled size must fit,
@@ -429,9 +435,9 @@ into another one and flip. `sw/lib/display.c` wraps this as
 `display_configure()`, `display_flip()` (waits for an earlier flip first) and
 `display_wait_flip()`.
 
-For Linux, the intended interface is a DRM driver with a physically contiguous
-DDR3 buffer and page flip at vblank; `simple-framebuffer` alone doesn't clean
-the caches. The kernel driver is not part of this tree.
+For Linux, `sw/linux/drivers/de10nano_drm.c` is a DRM driver with physically
+contiguous DDR3 buffers and page flip at vblank; `simple-framebuffer` alone
+doesn't clean the caches. It takes vblank and flip-done from the interrupt.
 
 |SD card (native) ||
 |--|--|
@@ -442,10 +448,21 @@ the caches. The kernel driver is not part of this tree.
 |'hC400_0010 | CMD (write starts the command): [5:0] index, [9:8] response (0 none, 1 48-bit, 2 136-bit, 3 48-bit without CRC check), [12] read a block, [13] write the buffer as a block|
 |'hC400_0014 - 'hC400_0020 | RSP0-RSP3: 48-bit response payload (card status) in RSP0 and the echoed index in RSP1[5:0]; 136-bit CID/CSD bits [127:0] in RSP0 (low) to RSP3|
 |'hC400_0024 | RDLEN: read length in bytes minus 1 (reset 511; 7 for SCR, 63 for CMD6 status)|
+|'hC400_0028 | INT_STATUS: [0] command finished, [1] data transfer finished (or its command failed), [3] grant withdrawn by the HPS; write 1 to clear. [2] card ready (granted and DAT0 high) is a live level|
+|'hC400_002C | INT_ENABLE: [3:0] enables for INT_STATUS; the interrupt (PLIC source 10) is set while any enabled bit is|
 |'hC400_0200 - 'hC400_03FF | Block buffer (512 bytes)|
 
-Commands and transfers are single-block. A command written while busy, a read of CMD, or an unmapped offset ends with a bus error. Wait for STATUS[1:0] to clear before
-the next command, and for DAT0 high after writes and R1b responses.
+Commands and transfers are single-block. A command written while busy, a read of CMD, or an unmapped offset ends with a bus error. Wait for STATUS[1:0] to clear (or for INT_STATUS[0], and [1] for data) before
+the next command, and for DAT0 high (INT_STATUS[2]) after writes and R1b responses.
+
+|Keys ||
+|--|--|
+|'hC100_0000 | KEY0: [0] pressed (debounced)|
+|'hC100_0004 | KEY1: [0] pressed (debounced)|
+|'hC100_0010 | DATA: [1:0] KEY1, KEY0 pressed (Altera PIO layout from here on)|
+|'hC100_0014 | DIRECTION: reads 0 (inputs only)|
+|'hC100_0018 | IRQ_MASK: [1:0] interrupt enables|
+|'hC100_001C | EDGECAPTURE: [1:0] key pressed or released, write 1 to clear; the interrupt (PLIC source 12) is set while any unmasked bit is|
 `sw/lib/sdcard.c` (`sdcard_init()`, `sdcard_read_block()`,
 `sdcard_write_block()`) shows the initialization sequence.
 ### Boot flow
@@ -1132,24 +1149,92 @@ Doom run.
 
 For normal Linux processes the RV32 standard is [Sv32](https://docs.riscv.org/reference/isa/priv/supervisor.html): Linux gives each process a page-table root in `satp`, so the same virtual addresses can map to different physical pages. Sv32 supports 4 KiB pages and 4 MiB megapages. Bare-metal binaries still use physical addresses.
 
-MMU Linux boots to a userspace echo terminal in the Verilator simulator; it has not yet been run on the board. The pieces are:
+Linux 6.12 reached the initramfs launcher in Verilator with the earlier nine-source PLIC design. The current twelve-source design has not yet passed the full boot and interactive launcher check. Board boot and the Linux device drivers have not yet been tested on the physical board. The pieces are:
 
-1. The core translates S/U-mode instruction fetches and data accesses before the physical caches and bus. It uses separate 8-entry TLBs, a shared data-bus page-table walker, and precise page faults with supervisor trap delegation. `SFENCE.VMA` and writes to `satp` invalidate both TLBs. ASID is fixed at zero, and Svade leaves accessed/dirty bit updates to software.
+1. The core translates S/U-mode instruction fetches and data accesses before the physical caches and bus. It uses an 8-entry instruction TLB and a 32-entry data TLB, a shared data-bus page-table walker, and precise page faults with supervisor trap delegation. `SFENCE.VMA` and writes to `satp` invalidate both TLBs. ASID is fixed at zero, and Svade leaves accessed/dirty bit updates to software.
 2. OpenSBI 1.7 (`generic` platform, `fw_jump`) runs in M-mode at `0x1000_0000` with the device tree embedded, uses the CLINT for the timer and IPIs and the 16550 for its console, emulates misaligned accesses, and enters the kernel in S-mode at `0x1040_0000` ([kernel boot requirements](https://docs.kernel.org/arch/riscv/boot.html)).
-3. Linux 6.12 (tinyconfig plus `sw/linux/de10nano.config`, about 1.8 MB) uses SBI earlycon, then the 8250 driver on `ttyS0` with its receive interrupt through PLIC context 1. A built-in initramfs holds `sw/linux/init.c`, a raw-syscall echo loop built with the bare-metal toolchain, so no Linux libc is needed yet.
+3. Linux 6.12 (tinyconfig plus `sw/linux/de10nano.config`) runs without an FPU and uses SBI earlycon, then the 8250 driver on `ttyS0` with its receive interrupt through PLIC context 1. Its libc-free initramfs launcher mounts the FAT boot partition and can start the RV32IMAC/ILP32 soft-float Doom and Bad Apple apps from it.
 
-`sw/linux/de10nano.dts` describes the platform: `riscv,clint0`, `sifive,plic-1.0.0` with M- and S-mode contexts (`interrupts-extended = <&cpu_intc 11 &cpu_intc 9>`, `riscv,ndev = <7>`), the `ns16550a` UART and 64 MiB of DDR3; the timebase is 50 MHz.
+`sw/linux/de10nano.dts` describes the platform: `riscv,clint0`, `sifive,plic-1.0.0` with M- and S-mode contexts, the `ns16550a` UART, 64 MiB of DDR3, native SD host, HDMI DRM controller, and SiFive-compatible PIO SPI connected to an external W5500 module. The PLIC has twelve sources; the SPI controller and W5500 use sources 8 and 9, the SD host 10, HDMI 11, and the keys (`altr,pio-1.0` GPIO with a `gpio-keys` node for KEY1) 12. The timebase and peripheral clock are 50 MHz.
 
-To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work directory (outside OneDrive on Windows, for example `C:\tmp\rvlinux`) and run `util/build_linux.sh <work-dir>` from the repository root in a Linux or MSYS2 shell with `riscv-none-elf-gcc`, `ld.lld`, `make`, `gcc`, `bison`, `flex`, `bc`, `perl` and `cpio`. The bare-metal GNU linker cannot link the vDSO or the position-independent OpenSBI, so both use `ld.lld`; under MSYS2 the script also wraps the native Windows tools so Kbuild can parse their output. A full build takes about 15 minutes there. Outputs go to `build/linux/out`, including `linux-ddr.bin` (OpenSBI at offset 0, the kernel at 4 MiB). `python dv/verilator/check_linux.py` boots that image with `soc_sim` and checks the echo: the prompt appears after about 30–40 minutes of wall-clock time (about 2.3 s of guest time), and a typed line is echoed within seconds. On the board at 65 MHz the same boot should reach the prompt in a few seconds once the images are loaded from SD.
+To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work directory (outside OneDrive on Windows, for example `C:\tmp\rvlinux`) and run `util/build_linux.sh <work-dir>` from the repository root in Linux or MSYS2. In addition to the base kernel, the script stages and builds the in-tree SD host and HDMI DRM drivers, plus the upstream SiFive SPI and W5500 drivers. It needs the RISC-V bare-metal toolchain, `ld.lld`, `make`, `gcc`, `bison`, `flex`, `bc`, `perl` and `cpio`. The build outputs are in `build/linux/out`, including `linux-ddr.bin` (OpenSBI at offset 0, kernel at 4 MiB), and FAT boot files. `python dv/verilator/check_linux.py` boots the simulator image and checks the serial launcher/echo.
 
-The target is to boot Linux by default from microSD: SPL starts RISC-V U-Boot,
-which loads OpenSBI and the kernel. Linux would start with an initramfs or
-mount a root filesystem from microSD. Ethernet and a usable Linux userspace
-are next priorities. The Linux version of Doom
-will need display and input support and access to its IWAD from storage; the
-bare-metal port remains useful for bring-up. Linux has no RERI driver yet, so
-error records need a small platform driver or must be read from M-mode
-firmware. Other platform gaps:
+To boot from a prepared board card, build the soft-float apps and stage the boot files, then use the existing safe FAT installer (replace `E:` with the card's drive letter):
+
+```powershell
+make -C sw/linux/apps CC='riscv32-linux-musl-gcc -march=rv32imac_zicsr_zifencei -mabi=ilp32' LDFLAGS=-static
+python util\make_linux_sd_payload.py --apps
+python util\prepare_program_sd.py --payload build\linux\out\sd --card E: --overwrite
+```
+
+The last command installs files on the FAT partition; it does not repartition
+the card or create an ext4 root. The RISC-V U-Boot `boot.scr` loads OpenSBI,
+Linux and the device tree from FAT, then enters Linux. In the UART launcher,
+type `doom` or `badapple` to run the corresponding app. Put `freedoom1.wad`
+and a converted `badapple.mono` in the FAT root; neither game data nor video is
+bundled. Doom needs `/dev/dri/card0` and is controlled from the UART (`w`/`s`
+move, `a`/`d` turn, `f` fires, `e` or Space uses, `q` opens the menu, Enter
+selects, Ctrl-C exits). Bad Apple accepts raw 320x240 monochrome frames at 15 fps.
+An external W5500 module on GPIO header JP1 is required for Ethernet; it is not
+the onboard RJ45 connector. Linux currently starts with an initramfs, not a
+persistent root filesystem or package manager.
+
+#### Linux HDMI apps
+
+Linux Doom and a silent **Bad Apple!!** player live in `sw/linux/apps`. Both
+use the new single-CRTC, 640x480 RGB565 HDMI DRM/KMS driver and page flips. They
+cannot be run on the older UART-only kernel image. Run them in the foreground from the UART launcher with
+permission to open and become DRM master on `/dev/dri/card0` (set `DRM_DEVICE`
+if it has another name). They do not change VT mode and attempt to restore the
+previous scanout on normal exit or Ctrl-C.
+
+Build with a Linux userspace cross-compiler (not `riscv-none-elf-gcc`) and
+installed DRM UAPI headers, e.g. from `libdrm-dev` or a target SDK. Set
+`DRM_INCLUDE` to the directory containing `drm.h` and `drm_fourcc.h` if needed.
+There is no libdrm runtime dependency. The core has no FPU, so build soft-float
+(`ilp32`). Bad Apple is integer-only, and Doom's soft-float build uses software
+floating point where needed. A hard-float (`ilp32d`) libc would fault on this
+core:
+
+```sh
+LDFLAGS=-static make -C sw/linux/apps \
+  CC='riscv32-linux-musl-gcc -march=rv32imac_zicsr_zifencei -mabi=ilp32'
+```
+
+On Windows, `zig cc -target riscv32-linux-musl -mcpu=generic_rv32+m+a+c+zicsr+zifencei -mabi=ilp32`
+works as `CC`, with `CPPFLAGS='-D_DEFAULT_SOURCE -D__user= -I<linux>/include/uapi/drm'`.
+
+Copy `build/linux/apps/doom` and `build/linux/apps/badapple` to the target. Launch
+`./doom -iwad freedoom1.wad -nosound` with a Doom-compatible IWAD such as
+[Freedoom Phase 1](https://freedoom.github.io/). UART controls: `w`/`s` move,
+`a`/`d` turn, `f` fires, `e` or Space uses, `q` opens the menu, Enter selects,
+and Ctrl-C exits. Serial terminals send characters rather than key-up events,
+so holding a key relies on terminal repeat.
+
+[Anira's original Bad Apple!! upload](https://www.nicovideo.jp/watch/sm8628149)
+is a black-and-white Touhou silhouette animation. The video is not bundled.
+Convert a local copy you have permission to use with FFmpeg on the PC, then copy
+`badapple.mono` to the target and run `./badapple badapple.mono`:
+
+```sh
+ffmpeg -i input.mp4 -map 0:v:0 -an \
+  -vf "fps=15,scale=320:240:force_original_aspect_ratio=decrease,pad=320:240:(ow-iw)/2:(oh-ih)/2,setsar=1,format=gray,lut=y='if(gte(val,128),255,0)'" \
+  -pix_fmt monob -threads:v 1 -f rawvideo badapple.mono
+```
+
+The player streams 9,600 bytes per frame (144 kB/s), expands each frame 2x to
+HDMI, and skips late frames instead of slowing playback. No decoder or sound
+support is needed on the board.
+
+The board boot path loads RISC-V U-Boot, OpenSBI and Linux from FAT into an
+initramfs launcher; physical-board validation is pending. The native SD driver is interrupt-driven PIO with
+single-block transfers. KEY1 is a `gpio-keys` input (`BTN_0`). The display is supported through DRM/KMS; there is no
+fbcon or HDMI text console, and Doom input is from UART rather than keyboard.
+Ethernet uses a GPIO-attached W5500 with a PIO SiFive-compatible SPI controller
+(not the board's HPS-connected RJ45); it requires an external 3.3 V W5500 module.
+There is no persistent ext4 root, network configuration utility, or package
+manager yet. Linux has no RERI driver, so error records need a small platform
+driver or must be read from M-mode firmware. Other platform gaps:
 - SD data CRC16 is captured but not checked.
 - There is no ECC on DDR3 or on the FPGA memories.
 

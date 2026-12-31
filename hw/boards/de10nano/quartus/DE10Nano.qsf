@@ -857,6 +857,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/rst_sync.
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/async_fifo.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/ddr3_line_arb.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/display/hdmi_display.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/spi/de10_pio_spi.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/wb_cdc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/ras_event_cdc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/prim/tick_cdc.sv
@@ -897,6 +898,17 @@ set_instance_assignment -name HPS_LOCATION PIN_P14B0T -entity soc_system_ddr3_hp
 set_instance_assignment -name HPS_LOCATION PIN_P14A1T -entity soc_system_ddr3_hps -to hps_io|border|hps_io_gpio_inst_LOANIO50[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_UART_RX
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HPS_UART_TX
+
+# External W5500, GPIO_0 (JP1), physical pins 1-6.
+set_location_assignment PIN_V12  -to W5500_SCK
+set_location_assignment PIN_E8   -to W5500_MOSI
+set_location_assignment PIN_W12  -to W5500_MISO
+set_location_assignment PIN_D11  -to W5500_CS_N
+set_location_assignment PIN_D8   -to W5500_INT_N
+set_location_assignment PIN_AH13 -to W5500_RESET_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to W5500_*
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to W5500_INT_N
+
 set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ram_mem/ram_mem.qip
 set_global_assignment -name VERILOG_MACRO "DE10_SD_BOOT=1"
 set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ram_debug/ram_debug.qip

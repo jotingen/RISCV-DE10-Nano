@@ -59,6 +59,7 @@
 `include "hw/rtl/prim/async_fifo.sv"
 `include "hw/rtl/mem/ddr3_line_arb.sv"
 `include "hw/rtl/periph/display/hdmi_display.sv"
+`include "hw/rtl/periph/spi/de10_pio_spi.sv"
 `include "hw/rtl/prim/wb_cdc.sv"
 `include "hw/rtl/prim/ras_event_cdc.sv"
 `include "hw/rtl/prim/tick_cdc.sv"

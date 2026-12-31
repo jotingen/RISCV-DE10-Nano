@@ -134,13 +134,15 @@ logic [31:0]    DDR3CNTL_ADDR_LO = 'hC500_0000;
 logic [31:0]    DDR3CNTL_ADDR_HI = 'hC500_FFFF;
 logic [31:0]    DEBUG_ADDR_LO    = 'hD000_0000;
 logic [31:0]    DEBUG_ADDR_HI    = 'hD000_07FF;
-// soc_sys decodes these itself: CLINT, PLIC, and the RERI error banks.
+// soc_sys decodes these itself: CLINT, PLIC, the RERI banks and Ethernet SPI.
 logic [31:0]    CLINT_ADDR_LO    = 'h0200_0000;
 logic [31:0]    CLINT_ADDR_HI    = 'h0200_FFFF;
 logic [31:0]    PLIC_ADDR_LO     = 'h0C00_0000;
 logic [31:0]    PLIC_ADDR_HI     = 'h0FFF_FFFF;
 logic [31:0]    RERI_ADDR_LO     = 'hC600_0000;
 logic [31:0]    RERI_ADDR_HI     = 'hC600_1FFF;
+logic [31:0]    SPI_ADDR_LO      = 'hC700_0000;
+logic [31:0]    SPI_ADDR_HI      = 'hC700_0FFF;
 
 //Instruction counters
 always_ff @(posedge clk)
@@ -237,7 +239,8 @@ always_comb
   if(!EXEC_ONLY &
      ((riscv_mmc_i.Adr >= CLINT_ADDR_LO & riscv_mmc_i.Adr <= CLINT_ADDR_HI) |
       (riscv_mmc_i.Adr >= PLIC_ADDR_LO  & riscv_mmc_i.Adr <= PLIC_ADDR_HI)  |
-      (riscv_mmc_i.Adr >= RERI_ADDR_LO  & riscv_mmc_i.Adr <= RERI_ADDR_HI)))
+      (riscv_mmc_i.Adr >= RERI_ADDR_LO  & riscv_mmc_i.Adr <= RERI_ADDR_HI)  |
+      (riscv_mmc_i.Adr >= SPI_ADDR_LO   & riscv_mmc_i.Adr <= SPI_ADDR_HI)))
     begin
     mmc_sys_o.Stb = riscv_mmc_i.Stb;
     end
@@ -382,6 +385,9 @@ always_comb
 
   if(mmc_display_o.Cyc && mmc_display_o.Stb)
     mmc_riscv_o.Stall = display_mmc_i.Stall;
+
+  if(mmc_sys_o.Cyc && mmc_sys_o.Stb)
+    mmc_riscv_o.Stall = sys_mmc_i.Stall;
 
   if(debug_stb_cnt > 0)
     begin

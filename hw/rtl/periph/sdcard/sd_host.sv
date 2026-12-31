@@ -14,10 +14,17 @@
 //                (0 none, 1 48-bit, 2 136-bit, 3 48-bit without CRC check),
 //                [12] read one 512-byte block, [13] write one 512-byte block
 //   0x24 RDLEN   [8:0] read block length minus one (reset 511; 7 for SCR, 63 for CMD6)
+//   0x28 INT_STATUS  sticky, write 1 to clear: [0] command phase finished
+//                (response received or failed) [1] data phase finished,
+//                including a data phase abandoned because its command failed
+//                [3] HPS grant withdrawn.  Live, read-only: [2] card ready
+//                (granted and DAT0 high, i.e. not signalling busy)
+//   0x2C INT_ENABLE  [3:0] irq = |(INT_STATUS & INT_ENABLE), level-sensitive
 //   0x14-0x20 RSP0-3  48-bit: RSP0 = card status/payload, RSP1[5:0] = index.
 //                136-bit: RSP0-3 = CID/CSD bits [31:0]..[127:0].
 //   0x200-0x3FF  block buffer (read data lands here; write data is sent from here)
 // Commands written while busy, reads of CMD and unmapped offsets end with Err.
+// Event bits set in the same cycle as the STATUS error bits they report.
 module sd_host (
   input  logic clk,
   input  logic rst,
@@ -26,6 +33,7 @@ module sd_host (
   input  wishbone_pkg::bus_req_t bus_req,
   output wishbone_pkg::bus_rsp_t bus_rsp,
   output riscv_pkg::ras_error_t  ras_error,
+  output logic                   irq,
 
   output logic       sd_clk,
   output logic       sd_clk_oe,
@@ -62,6 +70,8 @@ module sd_host (
   logic [7:0] tx_byte;
   logic [3:0] dat_sync, dat_meta;
   logic cmd_sync, cmd_meta;
+  logic [3:0] int_events, int_enable, int_status;
+  logic grant_q;
 
   assign enable = grant && !rst;
   assign sd_clk_oe = enable;
@@ -117,9 +127,10 @@ module sd_host (
   assign wdata = swap_bytes(bus_req.Data);
   assign wsel = {bus_req.Sel[0], bus_req.Sel[1], bus_req.Sel[2], bus_req.Sel[3]};
   assign is_buffer = bus_req.Adr[11:9] == 3'b001;
-  assign data_busy = rx_busy || rx_start || tx_busy || tx_pending;
+  assign data_busy = rx_busy || rx_start || tx_busy || tx_start || tx_pending;
   assign can_issue = !cmd_busy && !data_busy && !cmd_start;
   assign rd_index = tx_busy ? tx_addr[8:2] : bus_req.Adr[8:2];
+  assign int_status = {int_events[3], grant && dat_sync[0], int_events[1:0]};
 
   always_comb begin
     wr_lanes = '0;
@@ -163,6 +174,8 @@ module sd_host (
       4'h7: rdata = rsp_type == 2'd2 ? response[95:64] : '0;
       4'h8: rdata = rsp_type == 2'd2 ? response[127:96] : '0;
       4'h9: rdata = {23'b0, rdlen};
+      4'hA: rdata = {28'b0, int_status};
+      4'hB: rdata = {28'b0, int_enable};
       default: reg_err = 1'b1;
     endcase
   end
@@ -177,6 +190,8 @@ module sd_host (
     ras_error <= '0;
     response_q <= '0;
     pending <= accept;
+    grant_q <= grant;
+    irq <= |(int_status & int_enable);
 
     if (accept) begin
       req_q <= bus_req;
@@ -193,6 +208,8 @@ module sd_host (
           if (wsel[1]) rdlen[8] <= wdata[8];
         end
         4'h3: for (int i = 0; i < 4; i++) if (wsel[i]) arg[i*8 +: 8] <= wdata[i*8 +: 8];
+        4'hA: if (wsel[0]) int_events <= int_events & ~wdata[3:0];
+        4'hB: if (wsel[0]) int_enable <= wdata[3:0];
         4'h4: if (can_issue) begin
           index <= wdata[5:0];
           rsp_type <= wdata[9:8];
@@ -240,6 +257,12 @@ module sd_host (
     end
     if (tx_done && (tx_crc_error || tx_timeout)) errors[4] <= 1'b1;
 
+    // Event sets come after the register write so a new event is never lost.
+    if (cmd_done) int_events[0] <= 1'b1;
+    if (rx_done || tx_done || (cmd_done && (cmd_timeout || cmd_rsp_error) && (read_cmd || tx_pending)))
+      int_events[1] <= 1'b1;
+    if (grant_q && !grant) int_events[3] <= 1'b1;
+
     if (rst || !enable) begin
       read_cmd <= 1'b0;
       tx_pending <= 1'b0;
@@ -254,6 +277,10 @@ module sd_host (
       errors <= '0;
       pending <= 1'b0;
       response_q <= '0;
+      int_events <= '0;
+      int_enable <= '0;
+      grant_q <= 1'b0;
+      irq <= 1'b0;
     end
   end
 

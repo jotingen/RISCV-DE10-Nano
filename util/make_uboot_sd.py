@@ -44,6 +44,15 @@ def write_program_boot_script(script):
                     "-n", "DE10 bare-metal program", "-d", command.name, script.name],
                    cwd=script.parent, stdout=subprocess.DEVNULL, check=True)
 
+def write_linux_boot_script(script):
+    """Package the Linux boot command for the RISC-V U-Boot on the board."""
+    command = script.with_suffix(".cmd")
+    source = ROOT / "sw" / "linux" / "boot.cmd"
+    command.write_bytes(source.read_bytes().replace(b"\r\n", b"\n"))
+    subprocess.run(["mkimage", "-A", "riscv", "-O", "u-boot", "-T", "script", "-C", "none",
+                    "-n", "DE10 Linux boot", "-d", command.name, script.name],
+                   cwd=script.parent, stdout=subprocess.DEVNULL, check=True)
+
 
 def read_hps_partition(path):
     """Return the 0xA2 partition of a card image, or the file itself if it is a raw dump."""

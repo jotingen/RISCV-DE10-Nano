@@ -42,6 +42,11 @@
 #define PLIC_SRC_SOC_RAS_LOW    5
 #define PLIC_SRC_SOC_RAS_HIGH   6
 #define PLIC_SRC_SOC_RAS_PLAT   7
+#define PLIC_SRC_SPI            8
+#define PLIC_SRC_ETH            9
+#define PLIC_SRC_SDCARD         10
+#define PLIC_SRC_HDMI           11
+#define PLIC_SRC_KEYS           12
 
 // RISC-V RERI error banks, one record each: bank 0 hart, bank 1 SoC peripherals.
 #define RERI_HART_BASE    0xC6000000

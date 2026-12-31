@@ -13,7 +13,7 @@ module de10_peripherals_tb;
   bus_rsp_t rsp, led_rsp, keys_rsp, uart_rsp;
   logic [7:0] leds;
   logic [1:0] key_n = '1;
-  logic txd, cts = 0, rts, irq;
+  logic txd, cts = 0, rts, irq, keys_irq;
   riscv_pkg::ras_error_t uart_ras_error;
   logic aux_tx_valid, aux_rx_valid, aux_rx_ready;
   logic [7:0] aux_tx_data, aux_rx_data;
@@ -41,7 +41,7 @@ module de10_peripherals_tb;
   );
   keys #(.DEBOUNCE_CYCLES(4)) keys_dut (
     .clk(clk), .rst(rst), .KEY(key_n),
-    .bus_req(keys_req), .bus_rsp(keys_rsp)
+    .bus_req(keys_req), .bus_rsp(keys_rsp), .irq(keys_irq)
   );
   uart uart_dut (
     .clk(clk), .rst(rst), .TXD(txd), .RXD(txd), .CTS(cts), .RTS(rts),
@@ -106,6 +106,28 @@ module de10_peripherals_tb;
     repeat (8) @(negedge clk);
     transfer(KEYS_PORT, 0, 0, 4'b1000, '0, '0);
     transfer(KEYS_PORT, 0, 4, 4'b1000, '0, 32'h0100_0000);
+
+    // Altera PIO window: KEY1's press was captured; IRQ_MASK gates the
+    // interrupt and EDGECAPTURE is write-1-to-clear. Release is captured too.
+    transfer(KEYS_PORT, 0, 'h10, 4'b1111, '0, 32'h0200_0000);
+    transfer(KEYS_PORT, 0, 'h14, 4'b1111, '0, '0);
+    transfer(KEYS_PORT, 0, 'h1C, 4'b1111, '0, 32'h0200_0000);
+    assert (!keys_irq) else $fatal(1, "Keys interrupt raised while masked");
+    transfer(KEYS_PORT, 1, 'h18, 4'b1111, 32'h0200_0000);
+    transfer(KEYS_PORT, 0, 'h18, 4'b1111, '0, 32'h0200_0000);
+    assert (keys_irq) else $fatal(1, "Keys interrupt missing for KEY1 press");
+    transfer(KEYS_PORT, 1, 'h1C, 4'b1111, 32'h0200_0000);
+    repeat (2) @(negedge clk);
+    assert (!keys_irq) else $fatal(1, "Keys interrupt not cleared by EDGECAPTURE write");
+    transfer(KEYS_PORT, 0, 'h1C, 4'b1111, '0, '0);
+    key_n = 2'b11;
+    repeat (16) @(negedge clk);
+    assert (keys_irq) else $fatal(1, "Keys interrupt missing for KEY1 release");
+    transfer(KEYS_PORT, 0, 'h10, 4'b1111, '0, '0);
+    transfer(KEYS_PORT, 1, 'h1C, 4'b1111, 32'h0300_0000);
+    transfer(KEYS_PORT, 1, 'h18, 4'b1111, '0);
+    repeat (2) @(negedge clk);
+    assert (!keys_irq) else $fatal(1, "Keys interrupt stuck");
 
     // 16550 setup: divisor 16 (one bit per 16 clocks), 8 data bits, even parity.
     transfer(UART_PORT, 1, 'h0C, 4'b1000, 32'h8000_0000);

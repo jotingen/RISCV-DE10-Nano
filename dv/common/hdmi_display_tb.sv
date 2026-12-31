@@ -10,14 +10,14 @@ module hdmi_display_tb;
   wishbone_pkg::bus_rsp_t bus_rsp;
   wishbone_pkg::dst_req_t mem_req;
   wishbone_pkg::dst_rsp_t mem_rsp = '0;
-  logic clean_start, clean_done = 0, vblank_start;
+  logic clean_start, clean_done = 0, vblank_start, irq;
   logic [25:4] clean_first, clean_last;
   logic tx_clk, tx_de, tx_hs, tx_vs, scl_oe, sda_oe;
   logic [23:0] tx_d;
   int cleans = 0;
 
   hdmi_display dut (.clk, .rst, .bus_req, .bus_rsp, .mem_req, .mem_rsp, .clean_start,
-                    .clean_first, .clean_last, .clean_done, .vblank_start, .pclk, .prst,
+                    .clean_first, .clean_last, .clean_done, .vblank_start, .irq, .pclk, .prst,
                     .tx_clk, .tx_de, .tx_hs, .tx_vs, .tx_d, .tx_int_n(1'b1), .scl_oe, .sda_oe,
                     .sda_in(1'b0));
 
@@ -135,11 +135,28 @@ module hdmi_display_tb;
     wr(16'h0010, {16'd200, 16'd320});
     wr(16'h0014, 640);
     wr(16'h001C, 24'h123456);
+    rd(16'h0020, value);
+    if (value != 0 || irq) $fatal(1, "INT_STATUS at reset %h", value);
+    wr(16'h0024, 32'h2);
     wr(16'h000C, 32'h1000_0004, 1);
     wr(16'h000C, 32'h1000_0000);
     wr(16'h000C, 32'h1000_0000, 1);
     wr(16'h0000, 32'h5);
-    do rd(16'h0004, value); while (value[0]);
+    wait (irq);
+    rd(16'h0004, value);
+    if (value[0]) $fatal(1, "flip-done irq while the flip is pending");
+    rd(16'h0020, value);
+    if (value[1:0] != 2'b11) $fatal(1, "INT_STATUS after flip %h", value);
+    wr(16'h0020, 32'h2);
+    @(negedge clk);
+    if (irq) $fatal(1, "flip-done irq not cleared");
+    wr(16'h0024, 32'h1);
+    @(negedge clk);
+    if (!irq) $fatal(1, "vblank irq missing");
+    wr(16'h0020, 32'h1);
+    wr(16'h0024, 32'h0);
+    rd(16'h0020, value);
+    if (value[0]) $fatal(1, "vblank status not cleared");
     rd(16'h0008, value);
     if (value != 32'h1000_0000 || cleans != 1) $fatal(1, "flip: front %h, %0d cleans", value, cleans);
     if (dut.clean_first != 22'h0 || dut.clean_last != 22'((200 * 640) / 16 - 1))

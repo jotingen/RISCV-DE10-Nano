@@ -64,11 +64,49 @@ EOF
 fi
 
 echo "== init"
+# -mno-relax: there is no crt0 to set gp, so data must not be gp-relative.
 ${CROSS}gcc -march=rv32imac_zicsr -mabi=ilp32 -Os -static -nostdlib -ffreestanding \
-  -fno-pic -Wl,-e,_start -Wl,--build-id=none -o "$OUT/init" sw/linux/init.c
+  -fno-pic -mno-relax -Wl,--no-relax -Wl,-e,_start -Wl,--build-id=none -o "$OUT/init" sw/linux/init.c
 sed "s|INIT_PATH|$OUT/init|" sw/linux/initramfs.list.in > "$OUT/initramfs.list"
 
+stage_kernel_drivers() {
+  local mmc_kconfig="$LINUX_SRC/drivers/mmc/host/Kconfig"
+  local mmc_makefile="$LINUX_SRC/drivers/mmc/host/Makefile"
+  local drm_kconfig="$LINUX_SRC/drivers/gpu/drm/Kconfig"
+  local drm_makefile="$LINUX_SRC/drivers/gpu/drm/Makefile"
+
+  cp sw/linux/drivers/de10nano_mmc.c "$LINUX_SRC/drivers/mmc/host/de10nano_mmc.c"
+  if ! grep -q '^config MMC_DE10NANO$' "$mmc_kconfig"; then
+    cat >> "$mmc_kconfig" <<'EOF'
+
+config MMC_DE10NANO
+	tristate "DE10-Nano FPGA SD host"
+	depends on HAS_IOMEM && OF
+	help
+	  Enable the FPGA-native four-bit SD host on the DE10-Nano.
+EOF
+  fi
+  grep -q '^obj-\$(CONFIG_MMC_DE10NANO).*de10nano_mmc.o$' "$mmc_makefile" ||
+    printf '\nobj-$(CONFIG_MMC_DE10NANO) += de10nano_mmc.o\n' >> "$mmc_makefile"
+
+  cp sw/linux/drivers/de10nano_drm.c "$LINUX_SRC/drivers/gpu/drm/de10nano.c"
+  if ! grep -q '^config DRM_DE10NANO$' "$drm_kconfig"; then
+    cat >> "$drm_kconfig" <<'EOF'
+
+config DRM_DE10NANO
+	tristate "DE10-Nano FPGA HDMI"
+	depends on DRM && OF && MMU
+	select DRM_KMS_HELPER
+	help
+	  DRM/KMS driver for the DE10-Nano FPGA HDMI scanout controller.
+EOF
+  fi
+  grep -q '^obj-\$(CONFIG_DRM_DE10NANO).*de10nano.o$' "$drm_makefile" ||
+    printf '\nobj-$(CONFIG_DRM_DE10NANO) += de10nano.o\n' >> "$drm_makefile"
+}
+
 echo "== linux ($LINUX_SRC)"
+stage_kernel_drivers
 KOBJ=$(cd "$WORK" && pwd)/linux-obj
 # The bare-metal GNU ld cannot link the shared vDSO, so link the kernel with lld.
 KMAKE=(make -C "$LINUX_SRC" O="$KOBJ" ARCH=riscv CROSS_COMPILE="$CROSS" LD="${LINUX_LD:-ld.lld}" -j"$JOBS")
@@ -91,7 +129,7 @@ grep -E '^CONFIG_[A-Z0-9_]+=' sw/linux/de10nano.config | while IFS= read -r opt;
   fi
 done
 "${KMAKE[@]}" Image
-cp "$KOBJ/arch/riscv/boot/Image" "$OUT/Image"
+cat "$KOBJ/arch/riscv/boot/Image" > "$OUT/Image"
 
 echo "== device tree"
 "${DTC_BIN:-$KOBJ/scripts/dtc/dtc}" -I dts -O dtb -o "$OUT/de10nano.dtb" sw/linux/de10nano.dts
@@ -108,10 +146,10 @@ make -C "$OPENSBI_SRC" LD="${LINUX_LD:-ld.lld}" \
   FW_TEXT_START=0x10000000 FW_JUMP=y FW_JUMP_ADDR=0x10400000 \
   FW_JUMP_FDT_ADDR=0x13E00000 FW_FDT_PATH="$OUT/de10nano.dtb" \
   FW_PAYLOAD=n FW_DYNAMIC=n > /dev/null
-cp "$WORK/opensbi-obj/platform/generic/firmware/fw_jump.bin" "$OUT/fw_jump.bin"
+cat "$WORK/opensbi-obj/platform/generic/firmware/fw_jump.bin" > "$OUT/fw_jump.bin"
 
 # Flat DDR3 image for the simulator (--ddr loads it at 0x1000_0000).
-cp "$OUT/fw_jump.bin" "$OUT/linux-ddr.bin"
+cat "$OUT/fw_jump.bin" > "$OUT/linux-ddr.bin"
 truncate -s $((0x400000)) "$OUT/linux-ddr.bin"
 cat "$OUT/Image" >> "$OUT/linux-ddr.bin"
 

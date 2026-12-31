@@ -16,7 +16,11 @@ def main():
     root = Path(__file__).resolve().parents[2]
     exe = root / "build" / "soc-sim" / ("soc_sim.exe" if os.name == "nt" else "soc_sim")
     image = root / "build" / "linux" / "out" / "linux-ddr.bin"
-    prompt, line, reply = b"echo terminal\n# ", b"hello linux\n", b"echo: hello linux\n# "
+    launcher = b"DE10-Nano Linux launcher\n"
+    prompt = b"Commands: doom, badapple, help\n# "
+    line, reply = b"hello linux\r", b"echo: hello linux\n# "
+    help_line = b"help\r"
+    help_reply = b"doom (Freedoom IWAD on FAT), badapple (badapple.mono on FAT), help\n# "
     timeout = float(os.environ.get("LINUX_BOOT_TIMEOUT", 3 * 3600))
 
     sim = subprocess.Popen([
@@ -48,14 +52,18 @@ def main():
         raise SystemExit(f"\nTimed out or exited waiting for {text!r}")
 
     try:
+        wait_for(launcher)
         booted = wait_for(prompt)
         sim.stdin.write(line)
         sim.stdin.flush()
         echoed = wait_for(reply)
+        sim.stdin.write(help_line)
+        sim.stdin.flush()
+        wait_for(help_reply)
     finally:
         sim.kill()
     print(f"\nLinux echo terminal passed: prompt after {booted / 60:.1f} min, "
-          f"echo after {(echoed - booted):.0f} s")
+          f"echo after {(echoed - booted):.0f} s; launcher help passed")
 
 
 if __name__ == "__main__":

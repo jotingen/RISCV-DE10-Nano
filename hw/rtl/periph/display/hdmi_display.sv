@@ -20,6 +20,9 @@
 //   0x14 STRIDE  source bytes per row (multiple of 16)
 //   0x18 FRAMES  vertical blank counter
 //   0x1C BORDER  0x00RRGGBB shown outside the image
+//   0x20 INT_STATUS  write 1 to clear: [0] vertical blank started  [1] page
+//                flip completed (FRONT updated)  [2] line fetch underflow
+//   0x24 INT_ENABLE  [2:0] irq = |(INT_STATUS & INT_ENABLE), level-sensitive
 // CTRL, SIZE and STRIDE take effect at the next vertical blank. The image is
 // centred; width must be a multiple of 8 (RGB565) or 4 (XRGB8888) and the
 // scaled size must fit 640x480, otherwise only the border is shown.
@@ -36,6 +39,7 @@ module hdmi_display #(
   output logic [25:4] clean_first, clean_last,
   input  logic        clean_done,
   output logic        vblank_start,
+  output logic        irq,
 
   input  logic        pclk,
   input  logic        prst,
@@ -66,6 +70,7 @@ module hdmi_display #(
   logic [23:0] border;
   logic pending, cleaning, underflow, retrigger, underflow_set;
   logic act_valid;
+  logic [2:0] int_status, int_enable;
   logic [10:0] x0, y0, x_end, y_end;
 
   logic [31:0] wdata, rdata;
@@ -98,6 +103,8 @@ module hdmi_display #(
       'h5: rdata = {16'b0, stride};
       'h6: rdata = frames;
       'h7: rdata = {8'b0, border};
+      'h8: rdata = {29'b0, int_status};
+      'h9: rdata = {29'b0, int_enable};
       default: req_err = 1'b1;
     endcase
   end
@@ -112,6 +119,7 @@ module hdmi_display #(
     response <= '0;
     clean_start <= 1'b0;
     vblank_start <= 1'b0;
+    irq <= |(int_status & int_enable);
     if (access && !rst) begin
       response.Ack <= !req_err;
       response.Err <= req_err;
@@ -139,15 +147,21 @@ module hdmi_display #(
         end
         'h5: stride <= wdata[15:0];
         'h7: border <= wdata[23:0];
+        'h8: int_status <= int_status & ~wdata[2:0];
+        'h9: int_enable <= wdata[2:0];
         default: ;
       endcase
     end
     if (clean_done) cleaning <= 1'b0;
-    if (underflow_set) underflow <= 1'b1;
+    if (underflow_set) begin
+      underflow <= 1'b1;
+      int_status[2] <= 1'b1;
+    end
 
     if (frame_sync != frame_seen) begin
       frame_seen <= frame_sync;
       vblank_start <= 1'b1;
+      int_status[0] <= 1'b1;
       frames <= frames + 1'b1;
       act_ctrl <= ctrl;
       act_width <= width;
@@ -156,6 +170,7 @@ module hdmi_display #(
       if (pending && !cleaning) begin
         front <= back;
         pending <= 1'b0;
+        int_status[1] <= 1'b1;
       end
     end
 
@@ -177,6 +192,9 @@ module hdmi_display #(
       underflow <= 1'b0;
       retrigger_toggle <= 1'b0;
       frame_seen <= 1'b0;
+      int_status <= '0;
+      int_enable <= '0;
+      irq <= 1'b0;
     end
   end
 

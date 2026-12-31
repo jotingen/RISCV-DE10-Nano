@@ -11,9 +11,10 @@ module sd_host_tb;
   logic sd_clk, sd_clk_oe, cmd_out, cmd_oe, cmd_line;
   logic [3:0] dat_out, dat_oe, dat_line;
   logic [31:0] value;
+  logic irq;
   int ras_events = 0;
 
-  sd_host dut (.clk, .rst, .grant, .bus_req, .bus_rsp, .ras_error, .sd_clk, .sd_clk_oe,
+  sd_host dut (.clk, .rst, .grant, .bus_req, .bus_rsp, .ras_error, .irq, .sd_clk, .sd_clk_oe,
                .cmd_out, .cmd_oe, .cmd_in(cmd_line), .dat_out, .dat_oe, .dat_in(dat_line));
 
   sd_native_card_model #(.MEM_SIZE(64 * 1024)) card (
@@ -109,6 +110,24 @@ module sd_host_tb;
     command(17, 3, 1, 1);
     check_block(3);
 
+    // Interrupts: command and data done latch, card-ready is live, enables
+    // gate the level output, and the sticky bits are write-1-to-clear.
+    rd(12'h028, value);
+    if (value != 32'h7) $fatal(1, "INT_STATUS after read %h", value);
+    if (irq) $fatal(1, "irq while INT_ENABLE is 0");
+    wr(12'h02C, 32'h2);
+    rd(12'h02C, value);
+    if (value != 32'h2 || !irq) $fatal(1, "INT_ENABLE %h irq %0d", value, irq);
+    wr(12'h028, 32'hF);
+    rd(12'h028, value);
+    if (value != 32'h4) $fatal(1, "INT_STATUS after clear %h", value);
+    @(negedge clk);
+    if (irq) $fatal(1, "irq after clear");
+    wr(12'h02C, 32'h4);
+    if (!irq) $fatal(1, "card-ready irq missing");
+    wr(12'h028, 32'h3);
+    wr(12'h02C, 32'h0);
+
     wr(12'h004, 0);
     command(55, rca & 32'hFFFF0000, 1);
     command(6, 2, 1);
@@ -144,8 +163,25 @@ module sd_host_tb;
 
     command(5, 0, 1, 0, 0, 5'b00001);
     if (ras_events != 1) $fatal(1, "expected one RAS event, saw %0d", ras_events);
+    wr(12'h028, 32'hF);
+    command(5, 0, 1, 1, 0, 5'b00001);
+    rd(12'h028, value);
+    if (value[1:0] != 2'b11) $fatal(1, "failed read did not finish its data phase: %h", value);
     access(0, 12'h010, '0, value, err);
     if (!err) $fatal(1, "CMD register read should fail");
+
+    // Losing the HPS grant latches an event (the card is unusable afterwards).
+    wr(12'h028, 32'hF);
+    wr(12'h02C, 32'h8);
+    if (irq) $fatal(1, "grant-lost irq before the loss");
+    grant = 0;
+    repeat (3) @(negedge clk);
+    if (!irq) $fatal(1, "grant-lost irq missing");
+    rd(12'h028, value);
+    if (value != 32'h8) $fatal(1, "INT_STATUS after grant loss %h", value);
+    wr(12'h028, 32'h8);
+    @(negedge clk);
+    if (irq) $fatal(1, "grant-lost irq not cleared");
 
     $display("PASS sd_host_tb (%0d reads, %0d writes)", card.reads, card.writes);
     $finish;

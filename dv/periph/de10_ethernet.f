@@ -1,0 +1,14 @@
+hw/rtl/soc/wishbone_pkg.sv
+third_party/sv-riscv/rtl/riscv_csr_pkg.svh
+third_party/sv-riscv/rtl/riscv_pkg.svh
+third_party/sv-riscv/rtl/riscv_clint.sv
+third_party/sv-riscv/rtl/riscv_reri.sv
+hw/rtl/soc/ras/soc_ras_pkg.sv
+hw/rtl/soc/ras/plic.sv
+hw/rtl/prim/bit_sync.sv
+hw/rtl/prim/async_fifo.sv
+hw/rtl/prim/wb_cdc.sv
+hw/rtl/periph/spi/de10_pio_spi.sv
+hw/rtl/soc/ras/soc_sys.sv
+hw/rtl/soc/mmc_wb.sv
+dv/periph/de10_ethernet_tb.sv

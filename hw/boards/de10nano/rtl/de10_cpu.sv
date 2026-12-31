@@ -81,6 +81,9 @@ module de10_cpu (
   riscv_top #(
     .FETCH_LINES(1),
     .BUS_TIMEOUT(0),
+    // Not exposed to Linux; W5500 uses PIO and Zicbom lacks outer-L2 support.
+    .ZICBOZ(0),
+    .ZICBOM(0),
     .CACHE_BASE(32'h1000_0000),
     .CACHE_BYTES(32'h0400_0000),
     .L1I_LINES(512),
