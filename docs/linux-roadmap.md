@@ -17,8 +17,10 @@ package-managed distribution remain future work.
 
 ## 0. Core update: integer-only
 
-The SoC uses sv-riscv `83de07b`, which retains the integer and supervisor timer
-extensions and removes the F+D experiment. Firmware, U-Boot, Linux and apps
+The SoC uses sv-riscv `d5bbefa`, which retains the integer and supervisor timer
+extensions and removes the F+D experiment. It adds line-BTB-directed L1I
+lookahead (active while fetch translation is off) and a timing pass that
+registers the CBO response and fetch MMU context. Firmware, U-Boot, Linux and apps
 retain the existing RV32IMAC/ILP32 soft-float baseline. Linux still requests
 timer events through SBI; advertising Sstc to let Linux program the timer
 directly can be evaluated separately. Both cache-block options are disabled
