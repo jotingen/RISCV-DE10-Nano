@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Build and run SVUnit unit tests with Questa/ModelSim.
+"""Build and run SVUnit unit tests with Questa/ModelSim or Verilator.
 
 Replaces SVUnit's Perl runSVUnit/buildSVUnit flow. Each *_unit_test.sv file is
-compiled and simulated in its own directory under build/dv, mirroring dv/:
+compiled and simulated in its own directory under build/dv-verilator (Verilator,
+the default) or build/dv (--sim questa), mirroring dv/:
 
-    dv/soc/soc_00_unit_test.sv -> build/dv/soc/soc_00_unit_test
-    dv/apps/uart_demo/uart_demo_unit_test.sv -> build/dv/apps/uart_demo/uart_demo_unit_test
+    dv/soc/soc_00_unit_test.sv -> build/dv-verilator/soc/soc_00_unit_test
+    dv/apps/uart_demo/uart_demo_unit_test.sv -> build/dv-verilator/apps/uart_demo/uart_demo_unit_test
 
 The repository root is on the include path, so tests and harnesses include
 sources by repo-relative path, and `REPO_ROOT holds its absolute path for
@@ -85,6 +86,54 @@ TESTRUNNER = """module testrunner();
 endmodule
 """
 
+# Verilator waves: bound into testrunner only when -w is given.
+WAVES = """module __waves;
+  initial begin
+    $dumpfile("waves.vcd");
+    $dumpvars;
+  end
+endmodule
+bind testrunner __waves __waves();
+"""
+
+
+def find_verilator() -> Path:
+    """Locate the local Verilator install (build/verilator-tool) or one on PATH."""
+    local = BUILD / "verilator-tool" / "verilator" / "bin" / ("verilator_bin.exe" if os.name == "nt" else "verilator")
+    if local.is_file():
+        return local
+    which = shutil.which("verilator_bin") or shutil.which("verilator")
+    if which:
+        return Path(which)
+    sys.exit("error: could not find Verilator; pip install --target build/verilator-tool verilator==5.54.0 (see README)")
+
+
+def find_timing_cxx() -> Path:
+    """Find a C++20 compiler; Verilator --timing needs coroutines, which Questa's GCC 7 lacks."""
+    if os.environ.get("CXX"):
+        found = shutil.which(os.environ["CXX"])
+        if found:
+            return Path(found)
+    local = os.getenv("LOCALAPPDATA")
+    if local:
+        for path in sorted(glob.glob(str(Path(local) / "xPacks" / "xpack-mingw-w64-gcc-*" / "bin" / "x86_64-w64-mingw32-g++.exe")),
+                           reverse=True):
+            return Path(path)
+    which = shutil.which("x86_64-w64-mingw32-g++") or shutil.which("g++")
+    if which:
+        return Path(which)
+    sys.exit("error: could not find a C++20 compiler for Verilator; install xPack MinGW-w64 GCC or set CXX")
+
+
+def ensure_verilator_models() -> None:
+    """Split the Intel altera_mf/220model libraries into per-module files for Verilator's -y search."""
+    if all((BUILD / lib / model).is_file() for lib, model in (("altera_mf", "dcfifo.v"), ("220model", "lpm_add_sub.v"))):
+        return
+    from prepare_verilator_models import LIBRARIES, find_libraries, prepare
+    source = find_libraries(None)
+    for lib in LIBRARIES:
+        prepare(source / f"{lib}.v", BUILD / lib)
+
 
 def find_simulator() -> Path:
     """Locate the directory containing vlog/vsim."""
@@ -107,12 +156,12 @@ def find_simulator() -> Path:
     sys.exit("error: could not find Questa/ModelSim vsim; add it to PATH or set QUESTA_HOME")
 
 
-def output_dir(test: Path) -> Path:
+def output_dir(test: Path, simulator: str = "questa") -> Path:
     try:
         relative = test.parent.relative_to(ROOT / "dv")
     except ValueError:
         relative = Path(test.parent.name)
-    return BUILD / "dv" / relative / test.stem
+    return BUILD / ("dv" if simulator == "questa" else "dv-verilator") / relative / test.stem
 
 
 def unit_name(test: Path) -> str:
@@ -190,16 +239,79 @@ def run_test(test: Path, sim_dir: Path, args: argparse.Namespace) -> tuple[Path,
     return test, passed, "".join(log)
 
 
+def run_test_verilator(test: Path, tools: tuple[Path, Path], args: argparse.Namespace) -> tuple[Path, bool, str]:
+    verilator, cxx = tools
+    out = output_dir(test, "verilator")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / ".__testsuite.sv").write_text(TESTSUITE.format(name=unit_name(test)))
+    (out / ".testrunner.sv").write_text(TESTRUNNER)
+    (out / ".waves.sv").write_text(WAVES)
+    obj = out / ("obj-waves" if args.wlf else "obj")
+    env = os.environ.copy()
+    if verilator.parent.parent.joinpath("include", "verilated.h").is_file():
+        env["VERILATOR_ROOT"] = verilator.parent.parent.as_posix()
+    env["PATH"] = str(cxx.parent) + os.pathsep + env["PATH"]
+    defines = [f"+define+{d}" for d in args.define]
+    command = [
+        str(verilator), "--cc", "--exe", "--main", "--timing", "--assert", "-Wno-fatal", "-Wno-lint", "-Wno-style",
+        "--Mdir", obj.as_posix(), "--top-module", "testrunner", "-o", "sim" + (".exe" if os.name == "nt" else ""),
+        "-CFLAGS", "-DVL_TIME_CONTEXT",
+        *(["-LDFLAGS", "-static -lpsapi -lgdi32"] if os.name == "nt" else []),
+        *(["--trace", "--trace-structs", "--trace-underscore"] if args.wlf else []),
+        f"+incdir+{test.parent.as_posix()}", f"+incdir+{ROOT.as_posix()}", f"+incdir+{SVUNIT_BASE.as_posix()}",
+        f'+define+REPO_ROOT="{ROOT.as_posix()}"', *defines,
+        "-y", (BUILD / "altera_mf").as_posix(), "-y", (BUILD / "220model").as_posix(),
+        (ROOT / "hw" / "lint" / "verilator.vlt").as_posix(),
+        (SVUNIT_BASE / "svunit_pkg.sv").as_posix(), test.as_posix(),
+        (out / ".__testsuite.sv").as_posix(), (out / ".testrunner.sv").as_posix(),
+        *([(out / ".waves.sv").as_posix()] if args.wlf else []),
+        *args.compile_arg,
+    ]
+    with open(out / "compile.log", "w", encoding="utf-8") as report:
+        result = subprocess.run(command, cwd=out, env=env, stdout=report, stderr=subprocess.STDOUT)
+        if result.returncode == 0:
+            ar = shutil.which(subprocess.run([str(cxx), "-print-prog-name=ar"], text=True,
+                                             capture_output=True).stdout.strip())
+            compiler = cxx.resolve().as_posix()
+            make = shutil.which("make") or shutil.which("mingw32-make")
+            make_args = ["SHELL=sh.exe", "VK_PCH_I_FAST=", "VK_PCH_I_SLOW="] if os.name == "nt" else []
+            result = subprocess.run([
+                make, "-C", obj.as_posix(), "-f", "Vtestrunner.mk", f"-j{args.make_jobs}", *make_args,
+                f'CXX="{compiler}"', f'LINK="{compiler}"',
+                f"AR={Path(ar).resolve().as_posix().replace(' ', chr(92) + ' ')}" if ar else "AR=ar",
+                f'PYTHON3="{Path(sys.executable).as_posix()}"',
+                "CFG_CXXFLAGS_STD=-std=c++20", "CFG_CXXFLAGS_COROUTINES=-fcoroutines", "OPT_FAST=-O2",
+            ], env=env, stdout=report, stderr=subprocess.STDOUT)
+    compile_text = (out / "compile.log").read_text(errors="replace")
+    if result.returncode != 0:
+        errors = [line for line in compile_text.splitlines() if "%Error" in line or "error:" in line]
+        return test, False, "\n".join((errors or compile_text.splitlines())[-40:])
+
+    exe = obj / ("sim" + (".exe" if os.name == "nt" else ""))
+    sim = [str(exe), *args.sim_arg]
+    with open(out / "run.log", "w", encoding="utf-8") as report:
+        result = subprocess.run(sim, cwd=out, env=env, stdout=report, stderr=subprocess.STDOUT)
+    run_log = (out / "run.log").read_text(errors="replace")
+    passed = result.returncode == 0 and re.search(r"\[testrunner\]: PASSED", run_log) is not None and not re.search(
+        r"\[testrunner\]: FAILED|%Error|%Fatal", run_log)
+    return test, passed, run_log
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tests", nargs="*", help="unit test files or directories (default: dv)")
-    parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1, help="parallel compiles")
+    parser.add_argument("--sim", choices=["verilator", "questa"], default="verilator",
+                        help="simulator (default verilator: no license, tests run in parallel; questa: Questa/ModelSim)")
+    parser.add_argument("-j", "--jobs", type=int, default=None,
+                        help="parallel tests (default: CPU count for questa compiles, CPU/4 for verilator)")
+    parser.add_argument("--make-jobs", type=int, default=4, help="C++ compile jobs per Verilator model")
     parser.add_argument("-s", "--sim-jobs", type=int, default=1, help="concurrent vsim sessions (default 1, Questa FSE license limit)")
     parser.add_argument("-d", "--define", action="append", default=None, help=f"macro (default: {DEFAULT_DEFINES})")
     parser.add_argument("-L", "--lib", action="append", default=None, help=f"simulation library (default: {DEFAULT_LIBS})")
-    parser.add_argument("-c", "--compile-arg", action="append", default=[], help="extra vlog argument")
-    parser.add_argument("-r", "--sim-arg", action="append", default=[], help="extra vsim argument")
-    parser.add_argument("-w", "--wlf", action="store_true", help="log all signals to <test>.wlf")
+    parser.add_argument("-c", "--compile-arg", action="append", default=[], help="extra compile argument (vlog or verilator)")
+    parser.add_argument("-r", "--sim-arg", action="append", default=[], help="extra simulation argument (vsim or the Verilator executable)")
+    parser.add_argument("-w", "--wlf", action="store_true",
+                        help="log all signals (Questa: <test>.wlf; Verilator: waves.vcd)")
     parser.add_argument("-v", "--verbose", action="store_true", help="print simulator output for passing tests")
     args = parser.parse_args()
     args.define = args.define if args.define is not None else DEFAULT_DEFINES
@@ -214,15 +326,25 @@ def main() -> int:
 
     global SIM_SLOTS
     SIM_SLOTS = threading.Semaphore(max(1, args.sim_jobs))
-    sim_dir = find_simulator()
     ensure_rvfi_monitor()
-    print(f"Simulator: {sim_dir}")
+    if args.sim == "verilator":
+        ensure_verilator_models()
+        tools = (find_verilator(), find_timing_cxx())
+        print(f"Simulator: {tools[0]} (C++: {tools[1]})")
+        jobs = args.jobs or max(1, (os.cpu_count() or 4) // 4)
+        runner = lambda t: run_test_verilator(t, tools, args)
+    else:
+        sim_dir = find_simulator()
+        print(f"Simulator: {sim_dir}")
+        jobs = args.jobs or os.cpu_count() or 1
+        runner = lambda t: run_test(t, sim_dir, args)
     start = time.monotonic()
     failures = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        for test, passed, log in pool.map(lambda t: run_test(t, sim_dir, args), tests):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        for test, passed, log in pool.map(runner, tests):
             name = test.relative_to(ROOT).as_posix() if test.is_relative_to(ROOT) else str(test)
-            print(f"{'PASS' if passed else 'FAIL'}  {name}  ({output_dir(test).relative_to(ROOT).as_posix()})")
+            print(f"{'PASS' if passed else 'FAIL'}  {name}  ({output_dir(test, args.sim).relative_to(ROOT).as_posix()})",
+                  flush=True)
             if not passed:
                 failures.append(name)
             if args.verbose or not passed:

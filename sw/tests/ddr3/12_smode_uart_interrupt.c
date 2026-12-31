@@ -50,7 +50,6 @@ void s_main(void) {
 
 void main(void) {
   set_mtvec((uint32_t)m_trap_handler & CSR_MTVEC_Base);
-  uart_set_baud(115200);
 
   // Route the UART to the S-mode context only.
   UART_IER = UART_IER_ERBFI;

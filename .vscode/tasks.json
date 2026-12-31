@@ -1,6 +1,6 @@
 {
 	// Tool locations default to the standard install paths on Windows; edit the
-	// global PATH below if yours differ. Questa is found by util/run_svunit.py.
+	// global PATH below if yours differ. Verilator/Questa are found by util/run_svunit.py.
 	"version": "2.0.0",
 	"options": {
 		"cwd": "${workspaceFolder}",
@@ -147,7 +147,7 @@
 			"problemMatcher": ["$gcc"]
 		},
 
-		// ---- Regression (Questa) -------------------------------------------
+		// ---- Regression (Verilator by default; Questa tasks pass --sim questa)
 		{
 			"label": "Regression: All",
 			"detail": "SoC, DDR3 and application SVUnit tests",
@@ -192,10 +192,28 @@
 		},
 		{
 			"label": "Regression: Current Test File (waves)",
-			"detail": "Run the open *_unit_test.sv and log all signals to a .wlf",
+			"detail": "Run the open *_unit_test.sv and log all signals to waves.vcd",
 			"type": "process",
 			"command": "python",
 			"args": ["util\\run_svunit.py", "-v", "-w", "${relativeFile}"],
+			"group": "test",
+			"problemMatcher": []
+		},
+		{
+			"label": "Regression: All (Questa)",
+			"detail": "SoC, DDR3 and application SVUnit tests on Questa (one simulation at a time)",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\run_svunit.py", "--sim", "questa", "dv"],
+			"group": "test",
+			"problemMatcher": []
+		},
+		{
+			"label": "Regression: Current Test File (Questa waves)",
+			"detail": "Run the open *_unit_test.sv on Questa and log all signals to a .wlf",
+			"type": "process",
+			"command": "python",
+			"args": ["util\\run_svunit.py", "--sim", "questa", "-v", "-w", "${relativeFile}"],
 			"group": "test",
 			"problemMatcher": []
 		},
