@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -15,6 +16,10 @@ static int fd = -1;
 static uint32_t connector;
 static struct drm_mode_crtc saved;
 static int modeset;
+static int scaled;
+enum { MODE_ID = 1, FB_ID = 3, PROPERTY_COUNT = 13 };
+static uint32_t objects[3], props[PROPERTY_COUNT];
+static uint64_t previous[PROPERTY_COUNT];
 static struct buffer {
     struct drm_mode_create_dumb dumb;
     uint32_t fb;
@@ -39,9 +44,27 @@ static void request(unsigned long cmd, void *arg, const char *operation)
         fail(operation);
 }
 
+static int commit_plane(const uint64_t *values)
+{
+    const uint32_t counts[] = {1, 2, 10};
+    struct drm_mode_atomic commit = {
+        .flags = DRM_MODE_ATOMIC_ALLOW_MODESET, .count_objs = 3,
+        .objs_ptr = (uintptr_t)objects, .count_props_ptr = (uintptr_t)counts,
+        .props_ptr = (uintptr_t)props, .prop_values_ptr = (uintptr_t)values,
+    };
+    int result;
+    do {
+        result = ioctl(fd, DRM_IOCTL_MODE_ATOMIC, &commit);
+    } while (result < 0 && errno == EINTR);
+    return result;
+}
+
 static void cleanup(void)
 {
-    if (modeset) {
+    if (modeset && scaled) {
+        if (commit_plane(previous) < 0)
+            perror("restore HDMI plane");
+    } else if (modeset) {
         saved.set_connectors_ptr = (uintptr_t)&connector;
         saved.count_connectors = saved.mode_valid ? 1 : 0;
         if (!saved.mode_valid)
@@ -61,14 +84,14 @@ static void stop(int sig)
     stop_requested = sig;
 }
 
-static void make_buffer(struct buffer *buffer)
+static void make_buffer(struct buffer *buffer, unsigned int width, unsigned int height)
 {
-    buffer->dumb.width = DISPLAY_WIDTH;
-    buffer->dumb.height = DISPLAY_HEIGHT;
+    buffer->dumb.width = width;
+    buffer->dumb.height = height;
     buffer->dumb.bpp = 16;
     request(DRM_IOCTL_MODE_CREATE_DUMB, &buffer->dumb, "create RGB565 dumb buffer");
     struct drm_mode_fb_cmd2 fb = {
-        .width = DISPLAY_WIDTH, .height = DISPLAY_HEIGHT, .pixel_format = DRM_FORMAT_RGB565,
+        .width = width, .height = height, .pixel_format = DRM_FORMAT_RGB565,
         .handles = {buffer->dumb.handle}, .pitches = {buffer->dumb.pitch},
     };
     struct drm_mode_map_dumb map = { .handle = buffer->dumb.handle };
@@ -79,16 +102,84 @@ static void make_buffer(struct buffer *buffer)
     if (pixels == MAP_FAILED)
         fail("mmap dumb buffer");
     buffer->pixels = pixels;
-    for (unsigned int y = 0; y < DISPLAY_HEIGHT; ++y) {
+    for (unsigned int y = 0; y < height; ++y) {
         uint16_t *row = (void *)((uint8_t *)pixels + y * buffer->dumb.pitch);
-        for (unsigned int x = 0; x < DISPLAY_WIDTH; ++x)
+        for (unsigned int x = 0; x < width; ++x)
             row[x] = 0;
     }
     buffer->fb = fb.fb_id;
 }
 
-void display_open(void)
+static void plane_properties(uint32_t id, uint32_t type, const char *const *names,
+                             unsigned int first, unsigned int count)
 {
+    uint32_t ids[32];
+    uint64_t values[32];
+    struct drm_mode_obj_get_properties query = {
+        .obj_id = id, .obj_type = type, .count_props = 32,
+        .props_ptr = (uintptr_t)ids, .prop_values_ptr = (uintptr_t)values,
+    };
+    request(DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &query, "query KMS object properties");
+    for (unsigned int i = 0; query.count_props <= 32 && i < query.count_props; ++i) {
+        struct drm_mode_get_property property = { .prop_id = ids[i] };
+        request(DRM_IOCTL_MODE_GETPROPERTY, &property, "query KMS property name");
+        for (unsigned int j = 0; j < count; ++j) {
+            if (strcmp(property.name, names[j]) == 0) {
+                props[first + j] = ids[i];
+                previous[first + j] = values[i];
+            }
+        }
+    }
+    for (unsigned int j = 0; j < count; ++j)
+        if (!props[first + j]) {
+            fprintf(stderr, "missing KMS property %s\n", names[j]);
+            exit(EXIT_FAILURE);
+        }
+}
+
+static uint32_t mode_blob(const struct drm_mode_modeinfo *mode)
+{
+    struct drm_mode_create_blob blob = { .data = (uintptr_t)mode, .length = sizeof(*mode) };
+    request(DRM_IOCTL_MODE_CREATEPROPBLOB, &blob, "create HDMI mode blob");
+    return blob.blob_id;
+}
+
+static void set_scaled_plane(const struct drm_mode_modeinfo *mode)
+{
+    struct drm_set_client_cap cap = { .capability = DRM_CLIENT_CAP_ATOMIC, .value = 1 };
+    request(DRM_IOCTL_SET_CLIENT_CAP, &cap, "enable atomic KMS");
+    uint32_t plane_id;
+    struct drm_mode_get_plane_res planes = { .plane_id_ptr = (uintptr_t)&plane_id, .count_planes = 1 };
+    request(DRM_IOCTL_MODE_GETPLANERESOURCES, &planes, "query HDMI primary plane");
+    if (planes.count_planes != 1) {
+        fputs("expected one HDMI primary plane\n", stderr);
+        exit(EXIT_FAILURE);
+    }
+    objects[0] = connector;
+    objects[1] = saved.crtc_id;
+    objects[2] = plane_id;
+    const char *const connector_names[] = {"CRTC_ID"};
+    const char *const crtc_names[] = {"MODE_ID", "ACTIVE"};
+    const char *const plane_names[] = {"FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H",
+                                      "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H"};
+    plane_properties(objects[0], DRM_MODE_OBJECT_CONNECTOR, connector_names, 0, 1);
+    plane_properties(objects[1], DRM_MODE_OBJECT_CRTC, crtc_names, MODE_ID, 2);
+    plane_properties(objects[2], DRM_MODE_OBJECT_PLANE, plane_names, FB_ID, 10);
+    /* Keep a private copy; the original blob may be released on modeset. */
+    if (previous[MODE_ID])
+        previous[MODE_ID] = mode_blob(&saved.mode);
+    const uint64_t values[] = {
+        saved.crtc_id, mode_blob(mode), 1, buffers[0].fb, saved.crtc_id,
+        0, 0, (DISPLAY_WIDTH / 2) << 16, (DISPLAY_HEIGHT / 2) << 16,
+        0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+    };
+    if (commit_plane(values) < 0)
+        fail("set HDMI hardware 2x plane (requires updated driver and DRM master)");
+}
+
+static void open_display(int scale_2x)
+{
+    scaled = scale_2x;
     const char *device = getenv("DRM_DEVICE");
     if (!device)
         device = "/dev/dri/card0";
@@ -136,14 +227,29 @@ void display_open(void)
     }
 
     request(DRM_IOCTL_MODE_GETCRTC, &saved, "save HDMI mode");
-    make_buffer(&buffers[0]);
-    make_buffer(&buffers[1]);
-    struct drm_mode_crtc crtc = {
-        .set_connectors_ptr = (uintptr_t)&connector, .count_connectors = 1,
-        .crtc_id = saved.crtc_id, .fb_id = buffers[0].fb, .mode_valid = 1, .mode = *mode,
-    };
-    request(DRM_IOCTL_MODE_SETCRTC, &crtc, "set HDMI mode (requires DRM master)");
+    unsigned int scale = scaled ? 2 : 1;
+    make_buffer(&buffers[0], DISPLAY_WIDTH / scale, DISPLAY_HEIGHT / scale);
+    make_buffer(&buffers[1], DISPLAY_WIDTH / scale, DISPLAY_HEIGHT / scale);
+    if (scaled) {
+        set_scaled_plane(mode);
+    } else {
+        struct drm_mode_crtc crtc = {
+            .set_connectors_ptr = (uintptr_t)&connector, .count_connectors = 1,
+            .crtc_id = saved.crtc_id, .fb_id = buffers[0].fb, .mode_valid = 1, .mode = *mode,
+        };
+        request(DRM_IOCTL_MODE_SETCRTC, &crtc, "set HDMI mode (requires DRM master)");
+    }
     modeset = 1;
+}
+
+void display_open(void)
+{
+    open_display(0);
+}
+
+void display_open_scaled(void)
+{
+    open_display(1);
 }
 
 uint16_t *display_row(unsigned int y)
@@ -151,10 +257,10 @@ uint16_t *display_row(unsigned int y)
     return (void *)((uint8_t *)buffers[back].pixels + y * buffers[back].dumb.pitch);
 }
 
-void display_flip(void)
+int display_flip(void)
 {
     if (stop_requested)
-        return;
+        return 0;
     struct drm_mode_crtc_page_flip flip = {
         .crtc_id = saved.crtc_id, .fb_id = buffers[back].fb, .flags = DRM_MODE_PAGE_FLIP_EVENT,
     };
@@ -182,6 +288,7 @@ void display_flip(void)
         exit(EXIT_FAILURE);
     }
     back ^= 1;
+    return 1;
 }
 
 uint64_t monotonic_ns(void)

@@ -20,6 +20,7 @@
 `include "hw/rtl/mem/cache/cache_hier.sv"
 
 `include "hw/rtl/prim/altera/ddr3_fifo/ddr3_fifo.v"
+`include "hw/rtl/prim/altera/ddr3_fifo/ddr3_rd_fifo.v"
 
 `include "ddr3_mem.sv"
 `include "ddr3_wishbone_driver.sv"

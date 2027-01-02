@@ -18,6 +18,7 @@ hw/rtl/mem/cache/l2_cache.sv
 hw/rtl/mem/cache/cache_hier.sv
 hw/boards/de10nano/rtl/ddr3/ddr3_cntl.sv
 hw/rtl/prim/altera/ddr3_fifo/ddr3_fifo.v
+hw/rtl/prim/altera/ddr3_fifo/ddr3_rd_fifo.v
 hw/rtl/periph/gpio/debounce.v
 hw/rtl/periph/gpio/keys.sv
 hw/rtl/periph/gpio/led.sv

@@ -15,6 +15,7 @@ module ddr3_line_arb_unit_test;
 
   dst_req_t cpu_req, display_req, mem_req;
   dst_rsp_t cpu_rsp, display_rsp, mem_rsp;
+  logic [7:0] display_len, mem_len;
   ddr3_line_arb dut (.*);
 
   function void build();
@@ -26,6 +27,7 @@ module ddr3_line_arb_unit_test;
     rst = 1;
     cpu_req = '0;
     display_req = '0;
+    display_len = '0;
     mem_rsp = '0;
     repeat (2) @(negedge clk);
     rst = 0;
@@ -71,6 +73,26 @@ module ddr3_line_arb_unit_test;
     display_req = '0;
     #1;
     `FAIL_UNLESS(!cpu_rsp.Stall && mem_req.Stb && mem_req.We);
+  `SVTEST_END
+
+  `SVTEST(DISPLAY_BURST_HOLDS_UNTIL_LAST_BEAT)
+    display_req = '{Cyc:1, Stb:1, Adr:32'h400, default:'0};
+    display_len = 8'd2;
+    #1;
+    `FAIL_UNLESS_EQUAL(mem_len, 8'd2);
+    @(negedge clk);
+    display_req.Stb = 0;
+    cpu_req = '{Cyc:1, Stb:1, Adr:32'h500, default:'0};
+    for (int beat = 0; beat < 3; beat++) begin
+      mem_rsp.Ack = 1;
+      #1;
+      `FAIL_UNLESS(display_rsp.Ack && !cpu_rsp.Ack && cpu_rsp.Stall && !mem_req.Stb);
+      @(negedge clk);
+    end
+    mem_rsp.Ack = 0;
+    #1;
+    `FAIL_UNLESS(mem_req.Stb && mem_req.Adr == 32'h500 && !cpu_rsp.Stall);
+    `FAIL_UNLESS_EQUAL(mem_len, 8'd0);
   `SVTEST_END
   `SVUNIT_TESTS_END
 endmodule

@@ -97,10 +97,14 @@ config DRM_DE10NANO
 	tristate "DE10-Nano FPGA HDMI"
 	depends on DRM && OF && MMU
 	select DRM_KMS_HELPER
+	select DRM_TTM_HELPER if DRM_FBDEV_EMULATION
 	help
 	  DRM/KMS driver for the DE10-Nano FPGA HDMI scanout controller.
 EOF
   fi
+  # Source trees staged before the fbdev console support need the select added.
+  grep -q 'select DRM_TTM_HELPER if DRM_FBDEV_EMULATION' "$drm_kconfig" ||
+    sed -i '/^config DRM_DE10NANO$/,/^\thelp$/ s/^\tselect DRM_KMS_HELPER$/&\n\tselect DRM_TTM_HELPER if DRM_FBDEV_EMULATION/' "$drm_kconfig"
   grep -q '^obj-\$(CONFIG_DRM_DE10NANO).*de10nano.o$' "$drm_makefile" ||
     printf '\nobj-$(CONFIG_DRM_DE10NANO) += de10nano.o\n' >> "$drm_makefile"
 }

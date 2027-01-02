@@ -20,7 +20,7 @@ def main():
     prompt = b"Commands: doom, badapple, help\n# "
     line, reply = b"hello linux\r", b"echo: hello linux\n# "
     help_line = b"help\r"
-    help_reply = b"doom (Freedoom IWAD on FAT), badapple (badapple.mono on FAT), help\n# "
+    help_reply = b"doom (Freedoom IWAD on FAT), badapple [native15|native30|2x15|2x30], help\n# "
     timeout = float(os.environ.get("LINUX_BOOT_TIMEOUT", 3 * 3600))
 
     sim = subprocess.Popen([

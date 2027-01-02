@@ -10,6 +10,7 @@
 #include <linux/io.h>
 #include <linux/iopoll.h>
 #include <linux/math64.h>
+#include <linux/mm.h>
 #include <linux/mmc/host.h>
 #include <linux/mmc/slot-gpio.h>
 #include <linux/module.h>
@@ -346,12 +347,19 @@ static int de10_mmc_card_busy(struct mmc_host *mmc)
 	return (status & (SD_ST_GRANT | SD_ST_DAT0)) == SD_ST_GRANT;
 }
 
+static int de10_mmc_multi_io_quirk(struct mmc_card *card,
+				  unsigned int direction, int blocks)
+{
+	return 1;
+}
+
 static const struct mmc_host_ops de10_mmc_ops = {
 	.request = de10_mmc_request,
 	.set_ios = de10_mmc_set_ios,
 	.get_cd = de10_mmc_get_cd,
 	.get_ro = mmc_gpio_get_ro,
 	.card_busy = de10_mmc_card_busy,
+	.multi_io_quirk = de10_mmc_multi_io_quirk,
 };
 
 static int de10_mmc_probe(struct platform_device *pdev)
@@ -391,10 +399,11 @@ static int de10_mmc_probe(struct platform_device *pdev)
 	mmc->f_max = SD_F_MAX;
 	mmc->ocr_avail = MMC_VDD_32_33 | MMC_VDD_33_34;
 	mmc->max_busy_timeout = SD_MAX_BUSY_MS;
-	mmc->max_blk_count = 1;
+	/* The block layer needs page-sized I/O; MMC splits it via multi_io_quirk. */
+	mmc->max_blk_count = PAGE_SIZE / SD_BLOCK_SIZE;
 	mmc->max_blk_size = SD_BLOCK_SIZE;
-	mmc->max_req_size = SD_BLOCK_SIZE;
-	mmc->max_seg_size = SD_BLOCK_SIZE;
+	mmc->max_req_size = PAGE_SIZE;
+	mmc->max_seg_size = PAGE_SIZE;
 	mmc->max_segs = 128;
 
 	ret = mmc_of_parse(mmc);

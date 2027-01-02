@@ -868,6 +868,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/cache/l2_c
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/mem/cache/cache_hier.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/boards/de10nano/rtl/ddr3/ddr3_cntl.sv
 set_global_assignment -name QIP_FILE ../../../../hw/rtl/prim/altera/ddr3_fifo/ddr3_fifo.qip
+set_global_assignment -name VERILOG_FILE ../../../../hw/rtl/prim/altera/ddr3_fifo/ddr3_rd_fifo.v
 set_global_assignment -name VERILOG_FILE ../../../../hw/rtl/periph/gpio/debounce.v
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/gpio/keys.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../hw/rtl/periph/gpio/led.sv

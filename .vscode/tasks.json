@@ -6,7 +6,7 @@
 		"cwd": "${workspaceFolder}",
 		"env": {
 			"VERILATOR_ROOT": "${workspaceFolder}\\build\\verilator-tool\\verilator",
-			"PATH": "C:\\altera\\25.1std\\quartus\\bin64;C:\\altera\\25.1std\\quartus\\sopc_builder\\bin;${env:LOCALAPPDATA}\\xPacks\\xpack-riscv-none-elf-gcc-15.2.0-1\\bin;C:\\Program Files\\Git\\usr\\bin;${env:LOCALAPPDATA}\\xPacks\\srecord\\srecord-1.65.0-win64\\bin;${env:LOCALAPPDATA}\\xPacks\\xpack-windows-build-tools-4.4.1-3\\bin;${env:PATH};C:\\altera\\25.1std\\questa_fse\\gcc-7.4.0-mingw64vc16\\bin"
+			"PATH": "C:\\altera\\25.1std\\quartus\\bin64;C:\\altera\\25.1std\\quartus\\sopc_builder\\bin;${env:LOCALAPPDATA}\\xPacks\\xpack-riscv-none-elf-gcc-15.2.0-1\\bin;C:\\Program Files\\Git\\usr\\bin;${env:LOCALAPPDATA}\\xPacks\\srecord\\srecord-1.65.0-win64\\bin;${env:LOCALAPPDATA}\\xPacks\\xpack-windows-build-tools-4.4.1-3\\bin;${env:PATH};${env:USERPROFILE}\\.platformio\\python-env\\Scripts;${env:LOCALAPPDATA}\\Microsoft\\WindowsApps;C:\\altera\\25.1std\\questa_fse\\gcc-7.4.0-mingw64vc16\\bin"
 		}
 	},
 	"presentation": {
@@ -19,7 +19,7 @@
 		{
 			"label": "Generate: Verilator Altera Models",
 			"detail": "Prepare the Altera primitive models used by the Verilator compile",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\prepare_verilator_models.py"],
 			"problemMatcher": []
@@ -92,7 +92,7 @@
 		{
 			"label": "Build: SoC simulator (Verilator)",
 			"detail": "Build the native simulator and UART console; requires GNU Make and a host C++ compiler on PATH",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\build_soc_sim.py"],
 			"group": "build",
@@ -125,7 +125,7 @@
 		{
 			"label": "CoreMark: Smoke (1 iteration)",
 			"detail": "Build and run against the preloaded DDR3 image; log to build/sw/benchmarks/coremark/performance-1.log",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\build_coremark.py", "--iterations", "1", "--run-cycles", "7000000"],
 			"problemMatcher": ["$gcc"]
@@ -133,7 +133,7 @@
 		{
 			"label": "CoreMark: Performance (450 iterations)",
 			"detail": "Run the full performance seed set; log to build/sw/benchmarks/coremark/performance-450.log",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\build_coremark.py", "--iterations", "450", "--run-cycles", "800000000"],
 			"problemMatcher": ["$gcc"]
@@ -141,7 +141,7 @@
 		{
 			"label": "CoreMark: Validation (450 iterations)",
 			"detail": "Run the full validation seed set; log to build/sw/benchmarks/coremark/validation-450.log",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\build_coremark.py", "--mode", "validation", "--iterations", "450", "--run-cycles", "800000000"],
 			"problemMatcher": ["$gcc"]
@@ -151,7 +151,7 @@
 		{
 			"label": "Regression: All",
 			"detail": "SoC, DDR3 and application SVUnit tests",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\run_svunit.py", "dv"],
 			"group": { "kind": "test", "isDefault": true },
@@ -159,7 +159,7 @@
 		},
 		{
 			"label": "Regression: SoC",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\run_svunit.py", "dv\\soc"],
 			"group": "test",
@@ -167,7 +167,7 @@
 		},
 		{
 			"label": "Regression: DDR3 / Caches",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\run_svunit.py", "dv\\ddr3"],
 			"group": "test",
@@ -175,7 +175,7 @@
 		},
 		{
 			"label": "Regression: Apps",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\run_svunit.py", "dv\\apps"],
 			"group": "test",
@@ -184,7 +184,7 @@
 		{
 			"label": "Regression: Current Test File",
 			"detail": "Run the open *_unit_test.sv",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\run_svunit.py", "-v", "${relativeFile}"],
 			"group": "test",
@@ -193,7 +193,7 @@
 		{
 			"label": "Regression: Current Test File (waves)",
 			"detail": "Run the open *_unit_test.sv and log all signals to waves.vcd",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\run_svunit.py", "-v", "-w", "${relativeFile}"],
 			"group": "test",
@@ -202,7 +202,7 @@
 		{
 			"label": "Regression: All (Questa)",
 			"detail": "SoC, DDR3 and application SVUnit tests on Questa (one simulation at a time)",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\run_svunit.py", "--sim", "questa", "dv"],
 			"group": "test",
@@ -211,7 +211,7 @@
 		{
 			"label": "Regression: Current Test File (Questa waves)",
 			"detail": "Run the open *_unit_test.sv on Questa and log all signals to a .wlf",
-			"type": "process",
+			"type": "shell",
 			"command": "python",
 			"args": ["util\\run_svunit.py", "--sim", "questa", "-v", "-w", "${relativeFile}"],
 			"group": "test",
@@ -277,6 +277,68 @@
 			"problemMatcher": []
 		},
 
+		// ---- Board SD card (util/build_board.py sets up PATH itself) -------
+		{
+			"label": "Board: Build FPGA image",
+			"detail": "Full Quartus compile with SPL, automatic core-clock retry on setup misses, FPGA RBF and ARM script",
+			"type": "shell",
+			"command": "python",
+			"args": ["util\\build_board.py"],
+			"group": "build",
+			"problemMatcher": []
+		},
+		{
+			"label": "Board: Build FPGA image (reuse last compile)",
+			"detail": "Timing check, build/fpga.rbf and the ARM u-boot.scr from the last Quartus compile",
+			"type": "shell",
+			"command": "python",
+			"args": ["util\\build_board.py", "--skip-compile"],
+			"group": "build",
+			"problemMatcher": []
+		},
+		{
+			"label": "Board: Build FPGA images + bring-up RBF",
+			"detail": "As Build FPGA image, plus build/bringup.rbf with the diagnostic boot ROM",
+			"type": "shell",
+			"command": "python",
+			"args": ["util\\build_board.py", "--bringup"],
+			"group": "build",
+			"problemMatcher": []
+		},
+		{
+			"label": "Build: Linux apps (Doom, Bad Apple)",
+			"detail": "Cross-compile the soft-float Linux HDMI apps and convert the Bad Apple video into build/linux/apps",
+			"type": "shell",
+			"command": "python",
+			"args": ["util\\build_linux_apps.py"],
+			"group": "build",
+			"problemMatcher": []
+		},
+		{
+			"label": "Board: Stage Linux SD payload",
+			"detail": "RBF and ARM script from the last compile, then stage build/linux/out into build/linux/out/sd",
+			"type": "shell",
+			"command": "python",
+			"args": ["util\\build_board.py", "--skip-compile", "--linux"],
+			"problemMatcher": []
+		},
+		{
+			"label": "Board: Install Linux on SD card",
+			"detail": "RBF and ARM script from the last compile, stage Linux, and install on the card's FAT partition",
+			"type": "shell",
+			"command": "python",
+			"args": ["util\\build_board.py", "--skip-compile", "--card", "${input:sdCard}"],
+			"problemMatcher": []
+		},
+		{
+			"label": "Board: Full build and install Linux on SD card",
+			"detail": "Full Quartus compile with automatic core-clock retry on setup misses, then stage and install Linux",
+			"type": "shell",
+			"command": "python",
+			"args": ["util\\build_board.py", "--card", "${input:sdCard}"],
+			"problemMatcher": []
+		},
+
 		// ---- Clean ---------------------------------------------------------
 		{
 			"label": "Clean: Build Outputs",
@@ -299,6 +361,14 @@
 			"label": "Clean: All",
 			"dependsOn": ["Clean: Build Outputs", "Clean: Quartus Outputs"],
 			"problemMatcher": []
+		}
+	],
+	"inputs": [
+		{
+			"id": "sdCard",
+			"type": "promptString",
+			"description": "SD card drive letter (FAT partition 1), e.g. D:",
+			"default": "D:"
 		}
 	]
 }

@@ -3,6 +3,7 @@
 #include <linux/dma-fence.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/iosys-map.h>
 #include <linux/iopoll.h>
 #include <linux/mm.h>
 #include <linux/module.h>
@@ -16,6 +17,7 @@
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_drv.h>
+#include <drm/drm_fbdev_ttm.h>
 #include <drm/drm_file.h>
 #include <drm/drm_fourcc.h>
 #include <drm/drm_framebuffer.h>
@@ -30,9 +32,13 @@
 
 #define DE10_CTRL		0x00
 #define DE10_SCANOUT		BIT(0)
+#define DE10_SCALE_2X		BIT(2)
+#define DE10_TX_SETUP		BIT(8)
 #define DE10_STATUS		0x04
 #define DE10_PENDING		BIT(0)
 #define DE10_UNDERFLOW		BIT(2)
+#define DE10_TX_DONE		BIT(3)
+#define DE10_TX_NACK		BIT(4)
 #define DE10_FRONT		0x08
 #define DE10_FLIP		0x0c
 #define DE10_SIZE		0x10
@@ -50,7 +56,6 @@
 #define DE10_WIDTH		640
 #define DE10_HEIGHT		480
 #define DE10_PITCH		(DE10_WIDTH * 2)
-#define DE10_BYTES		(DE10_PITCH * DE10_HEIGHT)
 #define DE10_POLL_US		1000
 #define DE10_TIMEOUT_US		200000
 
@@ -78,6 +83,7 @@ struct de10_drm {
 	struct mutex hw_lock;
 	struct de10_bo *front;
 	bool active;
+	bool scaled;
 	bool failed;
 };
 
@@ -124,22 +130,38 @@ static const struct vm_operations_struct de10_vm_ops = {
 	.close = drm_gem_vm_close,
 };
 
+/* Buffers are linear lowmem, so the kernel mapping is always present. */
+static int de10_bo_vmap(struct drm_gem_object *gem, struct iosys_map *map)
+{
+	iosys_map_set_vaddr(map, to_bo(gem)->memory);
+	return 0;
+}
+
+static void de10_bo_vunmap(struct drm_gem_object *gem, struct iosys_map *map)
+{
+}
+
 static const struct drm_gem_object_funcs de10_bo_funcs = {
 	.free = de10_bo_free,
 	.mmap = de10_bo_mmap,
+	.vmap = de10_bo_vmap,
+	.vunmap = de10_bo_vunmap,
 	.vm_ops = &de10_vm_ops,
 };
 
 static int de10_dumb_create(struct drm_file *file, struct drm_device *drm,
 			    struct drm_mode_create_dumb *args)
 {
-	size_t size = PAGE_ALIGN(DE10_BYTES);
+	size_t size;
 	struct de10_bo *bo;
 	phys_addr_t address;
 	int ret;
 
-	if (args->width != DE10_WIDTH || args->height != DE10_HEIGHT || args->bpp != 16)
+	if (args->bpp != 16 ||
+	    !((args->width == DE10_WIDTH && args->height == DE10_HEIGHT) ||
+	      (args->width == DE10_WIDTH / 2 && args->height == DE10_HEIGHT / 2)))
 		return -EINVAL;
+	size = PAGE_ALIGN(args->width * 2 * args->height);
 
 	bo = kzalloc(sizeof(*bo), GFP_KERNEL);
 	if (!bo)
@@ -164,7 +186,7 @@ static int de10_dumb_create(struct drm_file *file, struct drm_device *drm,
 	ret = drm_gem_handle_create(file, &bo->gem, &args->handle);
 	drm_gem_object_put(&bo->gem);
 	if (!ret) {
-		args->pitch = DE10_PITCH;
+		args->pitch = args->width * 2;
 		args->size = size;
 	}
 	return ret;
@@ -237,14 +259,28 @@ static irqreturn_t de10_irq(int irq, void *dev_id)
 	}
 	return IRQ_HANDLED;
 }
-static int de10_set_scanout(struct de10_drm *disp, bool enable)
+static int de10_set_scanout(struct de10_drm *disp, u32 ctrl)
 {
 	u32 frame, now;
 
-	writel(enable ? DE10_SCANOUT : 0, disp->regs + DE10_CTRL);
+	writel(ctrl, disp->regs + DE10_CTRL);
 	frame = readl(disp->regs + DE10_FRAMES);
 	return readl_poll_timeout(disp->regs + DE10_FRAMES, now, now != frame,
 				  DE10_POLL_US, DE10_TIMEOUT_US);
+}
+
+/* Report the ADV7513 I2C setup result; the FPGA runs it, software only observes. */
+static void de10_check_tx(struct de10_drm *disp)
+{
+	u32 status;
+
+	if (readl_poll_timeout(disp->regs + DE10_STATUS, status, status & DE10_TX_DONE,
+			       DE10_POLL_US, DE10_TIMEOUT_US))
+		drm_warn(&disp->drm, "ADV7513 setup did not finish (status %#x)\n", status);
+	else if (status & DE10_TX_NACK)
+		drm_warn(&disp->drm, "ADV7513 did not acknowledge its I2C setup\n");
+	else
+		drm_info(&disp->drm, "ADV7513 configured\n");
 }
 
 static void de10_set_front(struct de10_drm *disp, struct de10_bo *bo)
@@ -295,7 +331,7 @@ static int de10_flip(struct de10_drm *disp, struct de10_bo *bo)
 
 static int de10_stop(struct de10_drm *disp)
 {
-	int ret = de10_set_scanout(disp, false);
+	int ret = de10_set_scanout(disp, 0);
 
 	de10_irq_update(disp, DE10_INT_UNDERFLOW, 0);
 	if (disp->active) {
@@ -324,9 +360,13 @@ static int de10_start(struct de10_drm *disp)
 		return ret;
 	}
 	disp->active = true;
-	ret = de10_set_scanout(disp, true);
-	if (!ret)
+	/* Rerun the transmitter setup in case the monitor was attached or replugged. */
+	ret = de10_set_scanout(disp, DE10_SCANOUT | DE10_TX_SETUP |
+				    (disp->scaled ? DE10_SCALE_2X : 0));
+	if (!ret) {
+		de10_check_tx(disp);
 		de10_irq_update(disp, 0, DE10_INT_UNDERFLOW);
+	}
 	return ret;
 }
 
@@ -381,8 +421,23 @@ static void de10_commit_tail(struct drm_atomic_state *state)
 	} else if (disp->failed || drm_dev_is_unplugged(state->dev)) {
 		ret = -ENODEV;
 	} else {
-		if (plane && plane->fb)
-			ret = de10_flip(disp, to_bo(drm_gem_fb_get_obj(plane->fb, 0)));
+		if (plane && plane->fb) {
+			struct drm_framebuffer *fb = plane->fb;
+			bool scaled = fb->width == DE10_WIDTH / 2;
+
+			/* Geometry latches independently of flips. Blank first so the
+			 * old front is never scanned using the new buffer's dimensions.
+			 */
+			if (disp->active && disp->scaled != scaled)
+				ret = de10_stop(disp);
+			if (!ret && !disp->active) {
+				writel(fb->height << 16 | fb->width, disp->regs + DE10_SIZE);
+				writel(fb->pitches[0], disp->regs + DE10_STRIDE);
+				disp->scaled = scaled;
+			}
+			if (!ret)
+				ret = de10_flip(disp, to_bo(drm_gem_fb_get_obj(fb, 0)));
+		}
 
 		/* Never enable scanout while FRONT points at unowned memory. */
 		if (!ret && !disp->active)
@@ -438,15 +493,17 @@ static int de10_plane_check(struct drm_plane *plane, struct drm_atomic_state *st
 	if (!new->crtc || !fb)
 		return 0;
 
-	if (fb->width != DE10_WIDTH || fb->height != DE10_HEIGHT || fb->offsets[0] ||
-	    fb->pitches[0] != DE10_PITCH || drm_gem_fb_get_obj(fb, 0)->funcs != &de10_bo_funcs ||
-	    new->src_x || new->src_y || new->src_w != DE10_WIDTH << 16 ||
-	    new->src_h != DE10_HEIGHT << 16 || new->crtc_x || new->crtc_y ||
+	if (!((fb->width == DE10_WIDTH && fb->height == DE10_HEIGHT) ||
+	      (fb->width == DE10_WIDTH / 2 && fb->height == DE10_HEIGHT / 2)) ||
+	    fb->offsets[0] || fb->pitches[0] != fb->width * 2 ||
+	    drm_gem_fb_get_obj(fb, 0)->funcs != &de10_bo_funcs ||
+	    new->src_x || new->src_y || new->src_w != fb->width << 16 ||
+	    new->src_h != fb->height << 16 || new->crtc_x || new->crtc_y ||
 	    new->crtc_w != DE10_WIDTH || new->crtc_h != DE10_HEIGHT)
 		return -EINVAL;
 
 	crtc_state = drm_atomic_get_new_crtc_state(state, new->crtc);
-	return drm_atomic_helper_check_plane_state(new, crtc_state, DRM_PLANE_NO_SCALING,
+	return drm_atomic_helper_check_plane_state(new, crtc_state, DRM_PLANE_NO_SCALING / 2,
 						   DRM_PLANE_NO_SCALING, false, false);
 }
 
@@ -509,7 +566,8 @@ static const struct drm_connector_helper_funcs de10_connector_helpers = {
 };
 
 static const struct drm_mode_config_funcs de10_mode_config_funcs = {
-	.fb_create = drm_gem_fb_create,
+	/* DIRTYFB re-flips the shown buffer, which cleans the CPU cache to DDR3. */
+	.fb_create = drm_gem_fb_create_with_dirty,
 	.atomic_check = drm_atomic_helper_check,
 	.atomic_commit = drm_atomic_helper_commit,
 };
@@ -559,9 +617,10 @@ static int de10_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
-	ret = de10_set_scanout(disp, false);
+	ret = de10_set_scanout(disp, 0);
 	if (ret)
 		return dev_err_probe(&pdev->dev, ret, "HDMI vblank counter not advancing\n");
+	de10_check_tx(disp);
 
 	ret = readl_poll_timeout(disp->regs + DE10_STATUS, status, !(status & DE10_PENDING),
 				 DE10_POLL_US, DE10_TIMEOUT_US);
@@ -576,9 +635,9 @@ static int de10_probe(struct platform_device *pdev)
 	ret = drmm_mode_config_init(drm);
 	if (ret)
 		return ret;
-	drm->mode_config.min_width = DE10_WIDTH;
+	drm->mode_config.min_width = DE10_WIDTH / 2;
 	drm->mode_config.max_width = DE10_WIDTH;
-	drm->mode_config.min_height = DE10_HEIGHT;
+	drm->mode_config.min_height = DE10_HEIGHT / 2;
 	drm->mode_config.max_height = DE10_HEIGHT;
 	drm->mode_config.preferred_depth = 16;
 	drm->mode_config.funcs = &de10_mode_config_funcs;
@@ -620,7 +679,12 @@ static int de10_probe(struct platform_device *pdev)
 	de10_irq_update(disp, 0, DE10_INT_FLIP);
 
 	platform_set_drvdata(pdev, disp);
-	return drm_dev_register(drm, 0);
+	ret = drm_dev_register(drm, 0);
+	if (ret)
+		return ret;
+	/* fbcon on HDMI; the kernel console and /init's mirror draw here. */
+	drm_fbdev_ttm_setup(drm, 16);
+	return 0;
 }
 
 static void de10_shutdown(struct platform_device *pdev)

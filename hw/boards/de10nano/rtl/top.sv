@@ -261,7 +261,7 @@ logic [31:0] IRQ;
 // Peripheral buses cross through wb_cdc bridges. Reset asserts asynchronously
 // from KEY[0] (the board reset pin is burned out) or PLL unlock, and releases
 // the peripheral domain first and the core last.
-localparam CORE_CLK_FREQ = "65.0 MHz";
+localparam CORE_CLK_FREQ = "59.0 MHz";
 
 logic periph_clk;
 logic periph_rst;
@@ -610,6 +610,7 @@ assign rvfi_csr_minstret_wdata = '0;
   wishbone_pkg::dst_rsp_t ddr3_cache_rsp;
   wishbone_pkg::dst_req_t framebuffer_req, shared_ddr3_req;
   wishbone_pkg::dst_rsp_t framebuffer_rsp, shared_ddr3_rsp;
+  logic [7:0]             framebuffer_len, shared_ddr3_len;
   logic                   ddr3_flush_start;
   logic                   ddr3_flush_done;
 
@@ -649,8 +650,8 @@ assign rvfi_csr_minstret_wdata = '0;
   ddr3_line_arb ddr3_arb (
     .clk(clk), .rst(rst),
     .cpu_req(cache_ddr3_req), .cpu_rsp(ddr3_cache_rsp),
-    .display_req(framebuffer_req), .display_rsp(framebuffer_rsp),
-    .mem_req(shared_ddr3_req), .mem_rsp(shared_ddr3_rsp)
+    .display_req(framebuffer_req), .display_len(framebuffer_len), .display_rsp(framebuffer_rsp),
+    .mem_req(shared_ddr3_req), .mem_len(shared_ddr3_len), .mem_rsp(shared_ddr3_rsp)
   );
 
   ddr3 ddr3 (
@@ -668,6 +669,7 @@ assign rvfi_csr_minstret_wdata = '0;
     .ddr3_avl_size        (ddr3_avl_size),
 
     .bus_flat_i           (shared_ddr3_req),
+    .bus_len_i            (shared_ddr3_len),
     .bus_flat_o           (shared_ddr3_rsp),
 
     .ras_error            (ddr3_ras_error)
@@ -714,7 +716,7 @@ assign rvfi_csr_minstret_wdata = '0;
   hdmi_display #(.SCANOUT_FETCH(SCANOUT_FETCH)) display (
     .clk(clk), .rst(rst),
     .bus_req(mmc_display_data), .bus_rsp(display_mmc_data),
-    .mem_req(framebuffer_req), .mem_rsp(framebuffer_rsp),
+    .mem_req(framebuffer_req), .mem_len(framebuffer_len), .mem_rsp(framebuffer_rsp),
     .clean_start(framebuffer_clean_start),
     .clean_first(framebuffer_clean_first),
     .clean_last(framebuffer_clean_last),

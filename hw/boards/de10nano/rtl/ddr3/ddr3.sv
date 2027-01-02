@@ -1,11 +1,13 @@
 import wishbone_pkg::*;
 
-// DDR3 interface: bridges a 128-bit Wishbone line port (the L2 cache's memory
-// side) to the HPS f2h_sdram0 Avalon-MM port in the DDR3 clock domain. One
-// request is held at a time (Stall while held); writes are acknowledged once
-// queued to the DDR3 domain and reads when their data returns. Requests and
-// read data cross clock domains through dual-clock FIFOs, so DDR3 commands are
-// issued in request order.
+// DDR3 interface: bridges a 128-bit Wishbone line port (the L2 cache and the
+// display fetcher, through ddr3_line_arb) to the HPS f2h_sdram0 Avalon-MM port
+// in the DDR3 clock domain. One request is held at a time (Stall while held);
+// writes are acknowledged once queued to the DDR3 domain. A read is a burst of
+// bus_len_i + 1 consecutive 16-byte lines, issued as one Avalon burst and
+// acknowledged one beat per Ack as the data returns. Requests and read data
+// cross clock domains through dual-clock FIFOs, so DDR3 commands are issued in
+// request order.
 //
 // The Avalon port (via terasic_hps_ddr3) uses 128-bit word addressing.
 // BASE_WORD offsets the CPU's DDR3 window within the 1GB HPS DDR3; the default
@@ -28,6 +30,7 @@ module ddr3 #(
   output logic [8:0]     ddr3_avl_size,
 
   input  logic [$bits(wishbone_pkg::dst_req_t)-1:0] bus_flat_i,
+  input  logic [7:0]     bus_len_i,
   output logic [$bits(wishbone_pkg::dst_rsp_t)-1:0] bus_flat_o,
 
   // Avalon protocol/FSM errors, one-cycle events in the clk domain.
@@ -43,6 +46,8 @@ begin
 end
 
 wishbone_pkg::dst_req_t req;
+logic [7:0]   req_len;
+logic [7:0]   rsp_left;
 logic         req_valid;
 logic         req_queued;
 logic         accept;
@@ -75,6 +80,8 @@ begin
   if(accept)
     begin
     req        <= bus_i;
+    req_len    <= bus_i.We ? 8'd0 : bus_len_i;
+    rsp_left   <= bus_i.We ? 8'd0 : bus_len_i;
     req_valid  <= '1;
     req_queued <= '0;
     end
@@ -93,7 +100,9 @@ begin
     begin
     rsp_ack   <= '1;
     rsp_data  <= ddr3_fifo_in_q;
-    req_valid <= '0;
+    rsp_left  <= rsp_left - 1'b1;
+    if(rsp_left == 0)
+      req_valid <= '0;
     end
 
   if(rst)
@@ -117,8 +126,10 @@ end
 
 // DDR3 clock domain: Avalon-MM master to the HPS f2h_sdram0 port.
 // A command is held until the slave drops waitrequest, which is the cycle it
-// is accepted; exactly one readdatavalid beat (burstcount 1) is returned per
-// accepted read, and readdata is only valid in that cycle.
+// is accepted; an accepted read returns burstcount readdatavalid beats, each
+// valid only in its cycle. Read bursts stay within the HPS port's 128-beat
+// limit or are split by the Qsys burst adapter; either way the beats return in
+// order and the read FIFO has room for a whole 256-beat burst.
 logic       ddr3_state_idle;
 logic       ddr3_state_cmd;
 logic       ddr3_state_rdata;
@@ -127,6 +138,8 @@ logic       ddr3_rst;
 logic [127:0] ddr3_fifo_in_data;
 logic         ddr3_fifo_in_wrfull;
 logic         ddr3_state_bad;
+logic [7:0]   ddr3_fifo_out_len_q;
+logic [7:0]   ddr3_rd_left;
 
 // Exactly one state bit must be set; otherwise no case arm matches and the
 // FSM would stall forever, so it is detected and recovered to idle.
@@ -148,7 +161,6 @@ always_ff @(posedge ddr3_clk)
   ddr3_state_cmd      <= '0;
   ddr3_state_rdata    <= '0;
 
-  ddr3_avl_size       <= 9'd1;
   ddr3_fifo_out_rdack <= '0;
   ddr3_fifo_in_wrreq  <= '0;
 
@@ -161,6 +173,8 @@ always_ff @(posedge ddr3_clk)
                        ddr3_avl_write_req  <= ddr3_fifo_out_wrreq_q;
                        ddr3_avl_addr       <= BASE_WORD + {4'd0, ddr3_fifo_out_addr_q[25:4]};
                        ddr3_avl_wdata      <= ddr3_fifo_out_wdata_q;
+                       ddr3_avl_size       <= {1'b0, ddr3_fifo_out_len_q} + 9'd1;
+                       ddr3_rd_left        <= ddr3_fifo_out_len_q;
                        ddr3_state_cmd      <= '1;
                        end
                      else
@@ -188,7 +202,11 @@ always_ff @(posedge ddr3_clk)
                         begin
                         ddr3_fifo_in_data  <= ddr3_avl_rdata;
                         ddr3_fifo_in_wrreq <= '1;
-                        ddr3_state_idle    <= '1;
+                        ddr3_rd_left       <= ddr3_rd_left - 1'b1;
+                        if(ddr3_rd_left == 0)
+                          ddr3_state_idle  <= '1;
+                        else
+                          ddr3_state_rdata <= '1;
                         end
                       else
                         begin
@@ -204,6 +222,7 @@ always_ff @(posedge ddr3_clk)
     ddr3_state_rdata   <= '0;
     ddr3_avl_read_req  <= '0;
     ddr3_avl_write_req <= '0;
+    ddr3_avl_size      <= 9'd1;
     ddr3_fifo_in_wrreq <= '0;
     end
   end
@@ -266,11 +285,12 @@ always_ff @(posedge clk)
     ras_error <= '0;
   end
 
-logic [35:0] ddr3_fifo_out_unused;
+logic [27:0] ddr3_fifo_out_unused;
 
 ddr3_fifo ddr3_fifo_out (
   .aclr    ( rst ),
-  .data    ( {36'b0,
+  .data    ( {28'b0,
+              req_len,
               req.We,
               ~req.We,
               req.Adr[25:0],
@@ -280,6 +300,7 @@ ddr3_fifo ddr3_fifo_out (
   .wrclk   ( clk ),
   .wrreq   ( ddr3_fifo_out_push ),
   .q       ( {ddr3_fifo_out_unused,
+              ddr3_fifo_out_len_q,
               ddr3_fifo_out_wrreq_q,
               ddr3_fifo_out_rdreq_q,
               ddr3_fifo_out_addr_q,
@@ -288,17 +309,14 @@ ddr3_fifo ddr3_fifo_out (
   .wrfull  ( ddr3_fifo_out_wrfull )
 );
 
-logic [63:0] ddr3_fifo_in_unused;
-
-ddr3_fifo ddr3_fifo_in (
+ddr3_rd_fifo ddr3_fifo_in (
   .aclr    ( rst ),
-  .data    ( {64'b0,ddr3_fifo_in_data} ),
+  .data    ( ddr3_fifo_in_data ),
   .rdclk   ( clk ),
   .rdreq   ( ddr3_fifo_in_rdack ),
   .wrclk   ( ddr3_clk ),
   .wrreq   ( ddr3_fifo_in_wrreq ),
-  .q       ( {ddr3_fifo_in_unused,
-              ddr3_fifo_in_q} ),
+  .q       ( ddr3_fifo_in_q ),
   .rdempty ( ddr3_fifo_in_empty ),
   .wrfull  ( ddr3_fifo_in_wrfull )
 );

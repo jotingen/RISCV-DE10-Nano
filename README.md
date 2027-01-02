@@ -39,7 +39,7 @@ preliminary, not reportable scores or measurements from the board.
 | Out-of-order ALU issue and native line fetch | 55 MHz | 59.16 MHz | 1.278 ns (core clock) | 0.076 ns (HPS DDR3 write clock) | 22,407 / 41,910 (53%) | 30,101 | 396 / 553 (72%) | 6 / 112 (5%) |
 | Timing pass | 75 MHz | 75.79 MHz | 0.139 ns | 0.076 ns | 23,300 / 41,910 (56%) | 32,810 | 384 / 553 (69%) | 6 / 112 (5%) |
 | In-core pipelined L1 caches, HDMI and native SD | 65 MHz | 67.56 MHz | 0.583 ns (core clock) | 0.134 ns (core clock) | 22,844 / 41,910 (55%) | 29,273 | 405 / 553 (73%) | 5 / 112 (4%) |
-| SD-only boot with the serial console on LoanIO (current) | 65 MHz | 67.71 MHz | 0.587 ns (core clock) | 0.076 ns (HPS DDR3 write clock) | 22,925 / 41,910 (55%) | 29,491 | 405 / 553 (73%) | 5 / 112 (4%) |
+| SD-only boot with the serial console on LoanIO | 65 MHz | 67.71 MHz | 0.587 ns (core clock) | 0.076 ns (HPS DDR3 write clock) | 22,925 / 41,910 (55%) | 29,491 | 405 / 553 (73%) | 5 / 112 (4%) |
 
 Fmax is the core clock's worst-corner (slow 1100 mV, 100 C) value; slacks are
 the worst over all corners and constrained clocks. The timing report's extra
@@ -136,7 +136,7 @@ The core's L1 line ports go to `cache_hier`, which holds the L2, sequences flush
 
 Load latency in core cycles, from the cycle the CPU presents the request to the cycle its Ack is visible. The L1 rows are from the Doom profile's latency histograms; the rest are read from the state machines:
 
-| Case | Cycles | At 65 MHz |
+| Case | Cycles | At 65 MHz (prior fit) |
 | -- | -- | -- |
 | L1 hit | 3 | 46 ns |
 | L1 miss, L2 hit | 5–8 | 77–123 ns |
@@ -152,7 +152,7 @@ The L1s are pipelined: they accept a new request every cycle while requests hit,
 
 | Clock | Source | Frequency | Logic |
 | -- | -- | -- | -- |
-| `clk` | `core_pll` from `FPGA_CLK1_50` | 65 MHz (`CORE_CLK_FREQ`) | CPU, caches, on-chip RAM, bus, CLINT, PLIC, LEDs, keys |
+| `clk` | `core_pll` from `FPGA_CLK1_50` | 59 MHz (`CORE_CLK_FREQ`) | CPU, caches, on-chip RAM, bus, CLINT, PLIC, LEDs, keys |
 | `periph_clk` | `FPGA_CLK2_50` | 50 MHz | UART, SD host, HDMI pixel clock (25 MHz enable), `mtime` timebase |
 | `DDR3_CLK` | Qsys PLL from `FPGA_CLK1_50` | 100 MHz | DDR3 Avalon port |
 
@@ -183,7 +183,7 @@ The slot is wired to the HPS (ARM) pins, so the FPGA borrows it through the HPS 
 
 ### Display
 
-`hw/rtl/periph/display/hdmi_display.sv` drives the board's ADV7513 HDMI transmitter at 640x480, 60 Hz (25 MHz pixel clock), and configures it over I2C after reset. It scans out a DDR3 buffer in RGB565 or XRGB8888, optionally scaled 2x, centred on a border colour. A line fetcher reads source rows through `ddr3_line_arb` (shared with the L2) into a 4-row buffer two output lines ahead. Software page-flips: a write to `FLIP` cleans that buffer's lines from the caches and makes it the front buffer at the next vertical blank, so there is no tearing and no copy. See [Device Register Mapping](#device-register-mapping).
+`hw/rtl/periph/display/hdmi_display.sv` drives the board's ADV7513 HDMI transmitter at 640x480, 60 Hz (25 MHz pixel clock), and configures it over I2C after reset. It scans out a DDR3 buffer in RGB565 or XRGB8888, optionally scaled 2x, centred on a border colour. A line fetcher reads each source row as one Avalon read burst (up to 160 beats of 16 bytes) through `ddr3_line_arb` (shared with the L2) into a 4-row buffer two output lines ahead. The arbiter holds the DDR3 port for the whole burst, and the DDR3 bridge buffers the returning beats in a 256-entry read FIFO, so a row takes about one DDR3 latency plus one core cycle per beat instead of a full round trip per beat. Software page-flips: a write to `FLIP` cleans that buffer's lines from the caches and makes it the front buffer at the next vertical blank, so there is no tearing and no copy. See [Device Register Mapping](#device-register-mapping).
 
 ### GPIO
 
@@ -280,6 +280,10 @@ Install the [xPack RISC-V GCC](https://xpack-dev-tools.github.io/riscv-none-elf-
 Run `make fpga-rom` before building `hw/boards/de10nano/quartus/DE10Nano.qpf` in the Quartus GUI so the on-chip boot RAM has its firmware image. `make fpga` and the VS Code analysis and full synthesis tasks prepare the ROM automatically. `make fpga-swap-rom BOOT_ROM=spl|bringup` replaces only the boot RAM contents of the last compile, and `make fpga-rbf` writes `build/fpga.rbf` for the HPS to load (`SOF=` and `RBF=` select another image, such as `build/bringup.sof`). Set `QUARTUS_BIN` (for example `C:/altera/25.1std/quartus/bin64/`) if the Quartus tools are not on `PATH`. The board top is `hw/boards/de10nano/rtl/top.sv`; no Scala generation step is needed. The Verilator board build uses `hw/boards/de10nano/de10nano.f` with `SIM` defined and the Quartus simulation libraries.
 
 Build with Quartus Prime Lite 25.1 Standard: run `make fpga` (or `quartus_sh --flow compile DE10Nano -c DE10Nano` from `hw/boards/de10nano/quartus/`), or use the VS Code **Synthesize** tasks with Quartus on `PATH`. The core clock is set by `CORE_CLK_FREQ` in `top.sv` (see [Clocks and reset](#clocks-and-reset)); the core's multiplier (2 cycles) and divider (17 cycles) are multicycle units, described in the [sv-riscv README](third_party/sv-riscv/README.md#multiplier-and-divider).
+
+For the board, `python util\build_board.py` sets up `PATH`, compiles with the SPL ROM, and checks timing before writing `build\fpga.rbf` and the ARM `build\hps\u-boot.scr`. If only the RISC-V core clock misses setup timing, the script prints the estimated frequency limit and recompiles at a whole-MHz target at least 5% below it. Each retry is a full Quartus compile. The script restores the source clock setting afterward; the RBF uses the fitted clock. It stops if the safe target is below 50 MHz or other timing checks fail. The script records a hash of the compile inputs (the Quartus project, every file the QSF names, the Platform Designer IP and the SPL boot ROM) in `output/quartus/build_board.json`. When they match the last compile it ran, including a lowered-clock retry, it reuses that fit instead of recompiling. It restores the SPL ROM first if the SOF's boot ROM was swapped since. `--force-compile` recompiles anyway; `--skip-compile` reuses the last fit without checking its inputs or retrying; `--ignore-timing` explicitly bypasses timing violations without retrying.
+
+`--bringup` also writes `build\bringup.rbf`, `--linux` stages `build\linux\out\sd` without rebuilding Linux, and `--card D:` also installs the payload on the card. The VS Code **Board** tasks run these variants.
 
 If the checkout is in OneDrive and Quartus reports `Cannot write to directory ... incremental_db`, OneDrive has marked the new folders read-only. Clear the attribute from PowerShell in `hw/boards/de10nano/quartus/` and rebuild: `Get-ChildItem db,incremental_db -Recurse -Directory -Force | ForEach-Object { attrib -R -P $_.FullName }; attrib -R -P db; attrib -R -P incremental_db`.
 
@@ -580,8 +584,21 @@ linked upstream release and this tree's board port are its source.
 
 The board boots entirely from the microSD card; no USB-Blaster is needed. Set
 the **MSEL** switches (SW10) to `01010` (FPPx32 with compression, the
-DE10-Nano default): switches 1–5 are **ON, OFF, ON, OFF, ON**. Set them
-with power off so ARM U-Boot can load `fpga.rbf` from the card. Everything
+DE10-Nano default). SW10 has six sliders; set each individually with power
+off. For these active-low MSEL inputs, `1` means the slider is toward **OFF**
+(away from the printed ON mark), and `0` means toward **ON**:
+
+| SW10 switch | MSEL bit | Value | Slider |
+|--|--|--|--|
+| 1 | MSEL0 | 0 | ON |
+| 2 | MSEL1 | 1 | OFF |
+| 3 | MSEL2 | 0 | ON |
+| 4 | MSEL3 | 1 | OFF |
+| 5 | MSEL4 | 0 | ON |
+| 6 | — | — | N/A |
+
+This is MSEL[4:0] = `01010`; switch 1 is MSEL0 (the least-significant bit).
+With this setting ARM U-Boot can load `fpga.rbf` from the card. Everything
 is watched on one serial console:
 the mini-USB **UART** port next to Ethernet (FTDI FT232R; install the FTDI VCP
 driver if Windows shows no COM port), 115200 8N1, for example
@@ -1107,8 +1124,9 @@ present, and leaves the partitions unchanged.
 
 Eject the card, insert it with power off, and connect HDMI and the mini-USB
 **UART** port next to Ethernet. Set SW10 switches 1–5 to **ON, OFF, ON, OFF,
-ON**. Install pySerial (`python -m pip install pyserial`) and open the console
-before powering on:
+ON** (MSEL[4:0] = `01010`); switch 6 is unused. On SW10, the slider toward the
+printed **ON** mark is `0`, and toward **OFF** is `1`. Install pySerial
+(`python -m pip install pyserial`) and open the console before powering on:
 
 ```powershell
 python -m serial.tools.miniterm COM3 115200
@@ -1153,7 +1171,7 @@ Doom run.
 
 For normal Linux processes the RV32 standard is [Sv32](https://docs.riscv.org/reference/isa/priv/supervisor.html): Linux gives each process a page-table root in `satp`, so the same virtual addresses can map to different physical pages. Sv32 supports 4 KiB pages and 4 MiB megapages. Bare-metal binaries still use physical addresses.
 
-Linux 6.12 reached the initramfs launcher in Verilator with the earlier nine-source PLIC design. The current twelve-source design has not yet passed the full boot and interactive launcher check. Board boot and the Linux device drivers have not yet been tested on the physical board. The pieces are:
+Linux 6.12 reached the initramfs launcher in Verilator with the earlier nine-source PLIC design. The current twelve-source design has also reached the launcher and mounted the SD card's FAT partition on the physical board. Running SD-backed apps still needs board verification. The pieces are:
 
 1. The core translates S/U-mode instruction fetches and data accesses before the physical caches and bus. It uses an 8-entry instruction TLB and a 32-entry data TLB, a shared data-bus page-table walker, and precise page faults with supervisor trap delegation. `SFENCE.VMA` and writes to `satp` invalidate both TLBs. ASID is fixed at zero, and Svade leaves accessed/dirty bit updates to software.
 2. OpenSBI 1.7 (`generic` platform, `fw_jump`) runs in M-mode at `0x1000_0000` with the device tree embedded, uses the CLINT for the timer and IPIs and the 16550 for its console, emulates misaligned accesses, and enters the kernel in S-mode at `0x1040_0000` ([kernel boot requirements](https://docs.kernel.org/arch/riscv/boot.html)).
@@ -1166,19 +1184,18 @@ To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work director
 To boot from a prepared board card, build the soft-float apps and stage the boot files, then use the existing safe FAT installer (replace `E:` with the card's drive letter):
 
 ```powershell
-make -C sw/linux/apps CC='riscv32-linux-musl-gcc -march=rv32imac_zicsr_zifencei -mabi=ilp32' LDFLAGS=-static
-python util\make_linux_sd_payload.py --apps
+python util\build_linux_apps.py --stage
 python util\prepare_program_sd.py --payload build\linux\out\sd --card E: --overwrite
 ```
 
 The last command installs files on the FAT partition; it does not repartition
-the card or create an ext4 root. The RISC-V U-Boot `boot.scr` loads OpenSBI,
-Linux and the device tree from FAT, then enters Linux. In the UART launcher,
-type `doom` or `badapple` to run the corresponding app. Put `freedoom1.wad`
-and a converted `badapple.mono` in the FAT root; neither game data nor video is
-bundled. Doom needs `/dev/dri/card0` and is controlled from the UART (`w`/`s`
+the card or create an ext4 root. The RISC-V U-Boot `boot.scr` loads OpenSBI
+and Linux from FAT. OpenSBI passes its embedded device tree to Linux. In the UART launcher,
+type `doom` or `badapple` to run the corresponding app. Staging with `--apps`
+installs all four converted `badapple-*.mono` clips in the FAT root. Add `freedoom1.wad`
+there separately. Doom needs `/dev/dri/card0` and is controlled from the UART (`w`/`s`
 move, `a`/`d` turn, `f` fires, `e` or Space uses, `q` opens the menu, Enter
-selects, Ctrl-C exits). Bad Apple accepts raw 320x240 monochrome frames at 15 fps.
+selects, Ctrl-C exits).
 An external W5500 module on GPIO header JP1 is required for Ethernet; it is not
 the onboard RJ45 connector. Linux currently starts with an initramfs, not a
 persistent root filesystem or package manager.
@@ -1192,7 +1209,14 @@ permission to open and become DRM master on `/dev/dri/card0` (set `DRM_DEVICE`
 if it has another name). They do not change VT mode and attempt to restore the
 previous scanout on normal exit or Ctrl-C.
 
-Build with a Linux userspace cross-compiler (not `riscv-none-elf-gcc`) and
+The simplest build, on Windows or Linux, is `python util\build_linux_apps.py`
+(optionally `doom` or `badapple`, and `--stage` to also run
+`make_linux_sd_payload.py --apps`). It puts the repository's `make` and Git
+tools on PATH and uses `zig cc` as the RV32IMAC/ILP32 musl compiler with zig's
+bundled DRM UAPI headers. It uses `zig` and `ffmpeg` from PATH, or installs
+them with pip into `build/linux/tools` (ziglang 0.15.2 and imageio-ffmpeg).
+
+To call make directly, use a Linux userspace cross-compiler (not `riscv-none-elf-gcc`) and
 installed DRM UAPI headers, e.g. from `libdrm-dev` or a target SDK. Set
 `DRM_INCLUDE` to the directory containing `drm.h` and `drm_fourcc.h` if needed.
 There is no libdrm runtime dependency. The core has no FPU, so build soft-float
@@ -1205,8 +1229,8 @@ LDFLAGS=-static make -C sw/linux/apps \
   CC='riscv32-linux-musl-gcc -march=rv32imac_zicsr_zifencei -mabi=ilp32'
 ```
 
-On Windows, `zig cc -target riscv32-linux-musl -mcpu=generic_rv32+m+a+c+zicsr+zifencei -mabi=ilp32`
-works as `CC`, with `CPPFLAGS='-D_DEFAULT_SOURCE -D__user= -I<linux>/include/uapi/drm'`.
+The wrapper uses the same `zig cc -target riscv32-linux-musl -mcpu=generic_rv32+m+a+c+zicsr+zifencei -mabi=ilp32`
+as `CC`, with `DRM_INCLUDE=<zig>/lib/libc/include/any-linux-any/drm`.
 
 Copy `build/linux/apps/doom` and `build/linux/apps/badapple` to the target. Launch
 `./doom -iwad freedoom1.wad -nosound` with a Doom-compatible IWAD such as
@@ -1215,25 +1239,30 @@ Copy `build/linux/apps/doom` and `build/linux/apps/badapple` to the target. Laun
 and Ctrl-C exits. Serial terminals send characters rather than key-up events,
 so holding a key relies on terminal repeat.
 
-[Anira's original Bad Apple!! upload](https://www.nicovideo.jp/watch/sm8628149)
-is a black-and-white Touhou silhouette animation. The video is not bundled.
-Convert a local copy you have permission to use with FFmpeg on the PC, then copy
-`badapple.mono` to the target and run `./badapple badapple.mono`:
+The Linux apps build uses host `curl` and `ffmpeg` to download
+[Shawn Hwang's silent Bad Apple!! remake](https://shawn-hwang.github.io/Bad-Apple-3D/)
+and convert it to four raw monochrome clips in `build/linux/apps`. The source
+WebM is cached there and is not copied to the card. To build just the player
+and clips, run `python util\build_linux_apps.py badapple`.
 
-```sh
-ffmpeg -i input.mp4 -map 0:v:0 -an \
-  -vf "fps=15,scale=320:240:force_original_aspect_ratio=decrease,pad=320:240:(ow-iw)/2:(oh-ih)/2,setsar=1,format=gray,lut=y='if(gte(val,128),255,0)'" \
-  -pix_fmt monob -threads:v 1 -f rawvideo badapple.mono
-```
+| UART launcher command | Framebuffer | Target |
+| --- | --- | --- |
+| `badapple native15` | 640×480, no scaling | 15 fps |
+| `badapple native30` | 640×480, no scaling | 30 fps |
+| `badapple 2x15` (also `badapple`) | 320×240, FPGA 2× scaling | 15 fps |
+| `badapple 2x30` | 320×240, FPGA 2× scaling | 30 fps |
 
-The player streams 9,600 bytes per frame (144 kB/s), expands each frame 2x to
-HDMI, and skips late frames instead of slowing playback. No decoder or sound
-support is needed on the board.
+All four use the same 640×480 HDMI timing. Rebuild Linux for the updated
+launcher and DRM driver. On a system with a shell, the equivalent manual
+invocation is, for example, `./badapple 2x 30 badapple-2x30.mono`. The player
+skips late frames instead of slowing down and reports completed flips,
+skipped frames, and achieved fps at exit. No runtime video decoder or sound
+support is needed.
 
 The board boot path loads RISC-V U-Boot, OpenSBI and Linux from FAT into an
 initramfs launcher; physical-board validation is pending. The native SD driver is interrupt-driven PIO with
-single-block transfers. KEY1 is a `gpio-keys` input (`BTN_0`). The display is supported through DRM/KMS; there is no
-fbcon or HDMI text console, and Doom input is from UART rather than keyboard.
+single-block transfers. KEY1 is a `gpio-keys` input (`BTN_0`). The display is supported through DRM/KMS with an fbcon
+text console: kernel messages and the launcher's output appear on both the UART and HDMI, and Doom input is from UART rather than keyboard.
 Ethernet uses a GPIO-attached W5500 with a PIO SiFive-compatible SPI controller
 (not the board's HPS-connected RJ45); it requires an external 3.3 V W5500 module.
 There is no persistent ext4 root, network configuration utility, or package

@@ -10,7 +10,7 @@
 	#size-cells = <1>;
 
 	chosen {
-		bootargs = "earlycon=sbi console=ttyS0,115200 loglevel=8";
+		bootargs = "earlycon=sbi console=tty0 console=ttyS0,115200 loglevel=8";
 		stdout-path = "serial0:115200n8";
 	};
 

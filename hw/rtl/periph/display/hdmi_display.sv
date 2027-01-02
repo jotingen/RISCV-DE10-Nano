@@ -1,7 +1,8 @@
 // 640x480@60 HDMI scanout through the board's ADV7513.
 //
-// Core-clock side: registers, page flip and a line fetcher that reads source
-// rows from DDR3 (16-byte lines) into a 4-row buffer, two output lines ahead.
+// Core-clock side: registers, page flip and a line fetcher that reads each
+// source row from DDR3 as one burst (mem_len + 1 16-byte beats, one request)
+// into a 4-row buffer, two output lines ahead.
 // Pixel side: periph_clk (50 MHz) with a /2 enable gives the 25 MHz pixel
 // clock; HDMI_TX_CLK is forwarded and data changes on its falling edge.
 //
@@ -34,6 +35,7 @@ module hdmi_display #(
   input  wishbone_pkg::bus_req_t bus_req,
   output wishbone_pkg::bus_rsp_t bus_rsp,
   output wishbone_pkg::dst_req_t mem_req,
+  output logic [7:0]             mem_len,
   input  wishbone_pkg::dst_rsp_t mem_rsp,
   output logic        clean_start,
   output logic [25:4] clean_first, clean_last,
@@ -216,7 +218,7 @@ module hdmi_display #(
 
   // Line fetcher: each pixel-side line start asks for the row shown two lines on.
   logic [127:0] line_mem [1024];
-  logic fetching, read_pending, row_write;
+  logic fetching, issued, row_write;
   logic [9:0] fetch_row;
   logic [10:0] rel;
   logic [7:0] chunk, chunks;
@@ -232,8 +234,9 @@ module hdmi_display #(
     mem_req.Adr = {6'b0, fetch_addr, 4'b0};
     mem_req.Sel = '1;
     mem_req.Cyc = fetching;
-    mem_req.Stb = fetching && !read_pending;
+    mem_req.Stb = fetching && !issued;
   end
+  assign mem_len = chunks - 1'b1;
 
   always_ff @(posedge clk) begin
     row_write <= 1'b0;
@@ -254,22 +257,23 @@ module hdmi_display #(
     end
     if (row_write) begin
       fetching <= 1'b1;
+      issued <= 1'b0;
       chunk <= '0;
       fetch_addr <= front[25:4] + 22'((fetch_row * act_stride) >> 4);
     end
     if (fetching) begin
-      if (mem_req.Stb && !mem_rsp.Stall) read_pending <= 1'b1;
-      if (mem_rsp.Ack || mem_rsp.Err || mem_rsp.Rty) begin
-        read_pending <= 1'b0;
+      if (mem_req.Stb && !mem_rsp.Stall) issued <= 1'b1;
+      // The burst returns one beat per Ack; Err or Rty ends it early.
+      if (mem_rsp.Ack) begin
         line_mem[{fetch_row[1:0], chunk}] <= mem_rsp.Data;
-        fetch_addr <= fetch_addr + 1'b1;
         chunk <= chunk + 1'b1;
         if (chunk + 1'b1 == chunks) fetching <= 1'b0;
       end
+      if (mem_rsp.Err || mem_rsp.Rty) fetching <= 1'b0;
     end
     if (rst) begin
       fetching <= 1'b0;
-      read_pending <= 1'b0;
+      issued <= 1'b0;
       line_seen <= 1'b0;
     end
   end

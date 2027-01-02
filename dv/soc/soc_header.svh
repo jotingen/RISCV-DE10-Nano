@@ -42,6 +42,7 @@
 `include "hw/rtl/mem/cache/l2_cache.sv"
 `include "hw/rtl/mem/cache/cache_hier.sv"
 `include "hw/rtl/prim/altera/ddr3_fifo/ddr3_fifo.v"
+`include "hw/rtl/prim/altera/ddr3_fifo/ddr3_rd_fifo.v"
 `include "hw/rtl/periph/gpio/debounce.v"
 `include "hw/rtl/periph/gpio/keys.sv"
 `include "hw/rtl/periph/gpio/led.sv"

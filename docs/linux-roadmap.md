@@ -1,19 +1,18 @@
 # Linux roadmap: HDMI console, Doom, Ethernet and packages
 
-Status: initial RV32IMAC-compatible implementation is in the tree. The Linux
-kernel drivers, boot script and W5500 GPIO interface are buildable, but Linux
-has not yet been boot-tested on the physical board. The current kernel still
-uses the initramfs; persistent storage, shell/network utilities and the
+Status: Linux has reached the initramfs launcher and mounted the SD card's
+FAT partition on the physical board. Doom has started from the card; gameplay
+with an IWAD still needs board verification. Persistent storage, shell/network utilities and the
 package-managed distribution remain future work.
 
 ## Goals
 
 - Boot RISC-V Linux from microSD on the board.
-- Linux starts a serial launcher; HDMI runs graphics applications.
+- Linux starts a serial launcher, mirrored on the HDMI text console; HDMI runs graphics applications.
 - Programs such as Doom are started from that shell, take over HDMI, and hand it
   back on exit or crash. Nothing launches automatically at boot.
 - A persistent root filesystem with a package manager, fetching packages over Ethernet.
-- Lightweight: 32-bit RISC-V, about 65 MHz, no desktop, BusyBox-class userspace.
+- Lightweight: 32-bit RISC-V, 59 MHz core clock target, no desktop, BusyBox-class userspace.
 
 ## 0. Core update: integer-only
 
@@ -27,8 +26,9 @@ directly can be evaluated separately. Both cache-block options are disabled
 for the board.
 
 The earlier integer-only core fit measured 61.87 MHz (without the DE10 SoC or
-this board's cache-block settings). Refit the integrated design before relying
-on the 65 MHz board clock.
+this board's cache-block settings). The integrated 65 MHz fit reached
+62.92 MHz for the core, so the board now targets 59 MHz. A new fit is needed
+to confirm timing closure.
 
 Other Linux-related core items, agreed with the sv-riscv work:
 
@@ -97,12 +97,30 @@ not part of this RISC-V network path.
 
 ## 3. Board Linux boot
 
-- Implemented boot script: RISC-V U-Boot loads OpenSBI, `Image` and the device
-  tree from FAT, then jumps to OpenSBI. The existing HPS handoff grants the SD
-  card to the FPGA and remains unchanged.
+- Before power-on, set SW10 for the DE10-Nano's FPPx32 compressed mode:
+  MSEL[4:0] = `01010`. SW10 has six switches; the switch-by-switch settings are:
+
+  | SW10 switch | MSEL bit | Value | Slider |
+  |--|--|--|--|
+  | 1 | MSEL0 | 0 | ON |
+  | 2 | MSEL1 | 1 | OFF |
+  | 3 | MSEL2 | 0 | ON |
+  | 4 | MSEL3 | 1 | OFF |
+  | 5 | MSEL4 | 0 | ON |
+  | 6 | — | — | N/A |
+
+  The sliders are active-low: toward the printed ON mark is `0`; toward OFF
+  is `1`. Switch 1 is MSEL0, so switch order is opposite the written
+  MSEL[4:0] bit order.
+- RISC-V U-Boot loads OpenSBI and `Image` from FAT, then jumps to OpenSBI.
+  OpenSBI passes its embedded device tree to Linux after taking control;
+  U-Boot must not load a separate DTB into its reserved memory. The existing
+  HPS handoff grants the SD card to the FPGA and remains unchanged.
 - The kernel uses the current 64 MiB DDR3 mapping and a built-in initramfs;
-  first board test is the UART launcher. A persistent ext4 root and default
-  Linux boot policy still need board testing.
+  the UART launcher mounts `devtmpfs` to expose device nodes before mounting
+  FAT. The kernel builds in VFAT's default CP437 and ISO-8859-1 tables so
+  the launcher can mount the card without kernel modules. A persistent ext4
+  root and default Linux boot policy still need board testing.
 - `util/make_linux_sd_payload.py` stages files for the existing FAT installer.
   It does not repartition the card or overwrite the HPS boot partition.
 
@@ -115,14 +133,27 @@ not part of this RISC-V network path.
 - KEY1 is a `gpio-keys` input (`BTN_0`) through the keys block's Altera PIO
   window and upstream `gpio-altera` (PLIC source 12).
 - Linux apps render directly with DRM; Doom input is read from the UART.
-- There is no fbcon, HDMI text console, or HDMI keyboard input yet. Those can
-  be added after the board graphics path is validated.
+- New application demos target Linux, not bare metal. The Linux Bad Apple
+  build downloads a silent remake and generates `badapple-*.mono` for the
+  FAT payload; `python util/build_linux_apps.py` builds it without a
+  preinstalled make, compiler, or ffmpeg.
+- HDMI text console: DRM fbdev emulation (`drm_fbdev_ttm`, a vmalloc shadow
+  blitted into a driver buffer) feeds fbcon, 80x30 with the 8x16 font. The
+  kernel logs to `console=tty0 console=ttyS0`. `/init` runs the launcher on a
+  pty and relays its output to both the UART and `/dev/tty1`, so
+  userspace text appears on HDMI too; input is still from the UART. The
+  framebuffer uses `drm_gem_fb_create_with_dirty`: each fbcon update re-flips
+  the shown buffer, and that flip cleans the CPU cache to DDR3. A DRM app that
+  sets its own mode takes over HDMI; closing it restores the console.
+- The driver reruns the FPGA's ADV7513 I2C setup whenever scanout starts and
+  logs `ADV7513 configured`, or a warning if the transmitter did not answer.
+- HDMI keyboard input is not implemented yet.
 
 ## 5. Storage
 
 - Implemented interrupt-driven Linux MMC host driver for the FPGA's native SD
-  controller (PLIC source 10); current driver supports single-block PIO
-  transfers.
+  controller (PLIC source 10). The MMC block layer accepts page-sized requests
+  and completes them one sector at a time using single-block PIO commands.
 - Current install keeps the existing FAT boot partition and HPS `0xA2`
   partition. `util/make_linux_sd_payload.py` stages Linux files and the existing
   `util/prepare_program_sd.py --payload` installs them without reimaging.
@@ -143,7 +174,7 @@ in the DE10-Nano machine configuration, not the hard-float `riscv32` tune.
 | Yocto/OpenEmbedded with `opkg` | Lighter fallback if `apt` is too slow on this CPU |
 | Buildroot | Candidate for a small soft-float root filesystem |
 | Debian, Ubuntu, Fedora or Alpine | RISC-V packages are riscv64 only; no 32-bit port to use or borrow from |
-| Building packages on the board | Too slow at 65 MHz |
+| Building packages on the board | Too slow at the board's core clock |
 
 The current image is a soft-float initramfs with a small serial launcher.
 Enable ext4 in Linux and boot the persistent root on partition 3. Build the

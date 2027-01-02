@@ -9,6 +9,7 @@ module hdmi_display_tb;
   wishbone_pkg::bus_req_t bus_req = '0;
   wishbone_pkg::bus_rsp_t bus_rsp;
   wishbone_pkg::dst_req_t mem_req;
+  logic [7:0] mem_len;
   wishbone_pkg::dst_rsp_t mem_rsp = '0;
   logic clean_start, clean_done = 0, vblank_start, irq;
   logic [25:4] clean_first, clean_last;
@@ -16,7 +17,7 @@ module hdmi_display_tb;
   logic [23:0] tx_d;
   int cleans = 0;
 
-  hdmi_display dut (.clk, .rst, .bus_req, .bus_rsp, .mem_req, .mem_rsp, .clean_start,
+  hdmi_display dut (.clk, .rst, .bus_req, .bus_rsp, .mem_req, .mem_len, .mem_rsp, .clean_start,
                     .clean_first, .clean_last, .clean_done, .vblank_start, .irq, .pclk, .prst,
                     .tx_clk, .tx_de, .tx_hs, .tx_vs, .tx_d, .tx_int_n(1'b1), .scl_oe, .sda_oe,
                     .sda_in(1'b0));
@@ -29,15 +30,36 @@ module hdmi_display_tb;
     return {v[7:0], v[15:8], v[23:16], v[31:24]};
   endfunction
 
-  // DDR3 line responder: three-cycle reads, data in bus (big-endian word) order.
+  // DDR3 burst responder: mem_len + 1 consecutive lines per request, a few
+  // cycles of latency and random gaps between beats, data in bus (big-endian
+  // word) order. The fetcher must not request again until the burst is done.
+  logic bursting = 0;
   always @(posedge clk) begin
+    logic [31:0] addr;
+    int beats;
     mem_rsp <= '0;
-    if (mem_req.Cyc && mem_req.Stb) begin
+    mem_rsp.Stall <= bursting;
+    if (mem_req.Cyc && mem_req.Stb && !bursting) begin
+      bursting <= 1;
+      mem_rsp.Stall <= 1;
+      addr = {mem_req.Adr[31:4], 4'b0};
+      beats = int'(mem_len) + 1;
       repeat (2) @(posedge clk);
-      mem_rsp.Ack <= 1;
-      for (int w = 0; w < 4; w++)
-        for (int b = 0; b < 4; b++)
-          mem_rsp.Data[w * 32 + 24 - b * 8 +: 8] <= mem_byte({mem_req.Adr[31:4], 4'b0} + 4 * w + b);
+      for (int i = 0; i < beats; i++) begin
+        while ($urandom_range(3, 0) == 0) begin
+          mem_rsp.Ack <= 0;
+          @(posedge clk);
+        end
+        if (mem_req.Stb) $fatal(1, "new display request during a burst");
+        mem_rsp.Ack <= 1;
+        for (int w = 0; w < 4; w++)
+          for (int b = 0; b < 4; b++)
+            mem_rsp.Data[w * 32 + 24 - b * 8 +: 8] <= mem_byte(addr + 16 * i + 4 * w + b);
+        @(posedge clk);
+      end
+      mem_rsp.Ack <= 0;
+      mem_rsp.Stall <= 0;
+      bursting <= 0;
     end
   end
 

@@ -324,6 +324,7 @@ cache_hier #(
 
 ddr3 my_ddr3(.*,
              .bus_flat_i (cache_ddr3_req),
+             .bus_len_i  (8'd0),
              .bus_flat_o (ddr3_cache_rsp));
 
 
