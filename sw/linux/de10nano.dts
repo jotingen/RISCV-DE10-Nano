@@ -44,7 +44,7 @@
 
 	memory@10000000 {
 		device_type = "memory";
-		reg = <0x10000000 0x04000000>;
+		reg = <0x10000000 0x1F000000>;
 	};
 
 	periph_clk: clock-50000000 {

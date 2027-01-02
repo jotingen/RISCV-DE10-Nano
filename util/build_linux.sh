@@ -8,7 +8,7 @@
 # work-dir (default build/linux) must hold linux-<ver>/ and opensbi-<ver>/
 # source trees; on Windows keep it outside OneDrive and use a short path.
 #
-# Memory layout (DDR3 0x1000_0000-0x13FF_FFFF):
+# Memory layout (DDR3 0x1000_0000-0x2EFF_FFFF, 496 MiB):
 #   0x1000_0000 OpenSBI fw_jump (reserves the first 512 KiB)
 #   0x1040_0000 Linux Image (4 MiB aligned)
 #   0x13E0_0000 device tree passed to Linux

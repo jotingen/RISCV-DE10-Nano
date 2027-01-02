@@ -7,7 +7,10 @@
 // bridge back-pressure.
 module ddr3_model #(
   parameter int          LATENCY   = 4,
-  parameter logic [25:0] BASE_WORD = 26'h200_0000
+  parameter logic [25:0] BASE_WORD = 26'h200_0000,
+  // Modelled 16-byte words; the board window is larger, but 64 MiB covers
+  // every soc test image.
+  parameter int          WORDS     = 2**22
 ) (
   input  logic         clk,
 
@@ -21,11 +24,13 @@ module ddr3_model #(
   input  logic [8:0]   ddr3_avl_size
 );
 
-logic [127:0] ddr3 [2**22-1:0];
+localparam int IW = $clog2(WORDS);
+
+logic [127:0] ddr3 [WORDS-1:0];
 
 logic         rd_pending = '0;
 int unsigned  rd_cnt;
-logic [21:0]  rd_addr;
+logic [IW-1:0] rd_addr;
 logic [8:0]   rd_left;
 logic [25:0]  word;
 logic         accept;
@@ -43,18 +48,18 @@ always_ff @(posedge clk)
     assert(ddr3_avl_size != 0 && (ddr3_avl_read_req || ddr3_avl_size == 9'd1)) else
       $error("ddr3_model: burstcount %0d unsupported", ddr3_avl_size);
     assert(!(ddr3_avl_read_req & ddr3_avl_write_req)) else $error("ddr3_model: read and write asserted together");
-    assert(ddr3_avl_addr >= BASE_WORD && word + ddr3_avl_size <= 2**22) else
+    assert(ddr3_avl_addr >= BASE_WORD && word + ddr3_avl_size <= WORDS) else
       $error("ddr3_model: address 0x%07x (+%0d) outside window", ddr3_avl_addr, ddr3_avl_size);
     end
 
   if(accept & ddr3_avl_write_req)
-    ddr3[word[21:0]] <= ddr3_avl_wdata;
+    ddr3[word[IW-1:0]] <= ddr3_avl_wdata;
 
   if(accept & ddr3_avl_read_req)
     begin
     rd_pending <= '1;
     rd_cnt     <= LATENCY;
-    rd_addr    <= word[21:0];
+    rd_addr    <= word[IW-1:0];
     rd_left    <= ddr3_avl_size;
     end
   else if(rd_pending)

@@ -9,7 +9,7 @@
 #define SECTOR_SIZE      512u
 #define HEADER_SIZE      64u
 #define DDR_BASE         0x10000000u
-#define DDR_END          0x14000000u
+#define DDR_END          0x2F000000u
 
 static uint32_t be32(const uint8_t *p) {
   return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |

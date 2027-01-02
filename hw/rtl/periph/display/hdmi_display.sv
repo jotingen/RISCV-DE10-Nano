@@ -38,7 +38,7 @@ module hdmi_display #(
   output logic [7:0]             mem_len,
   input  wishbone_pkg::dst_rsp_t mem_rsp,
   output logic        clean_start,
-  output logic [25:4] clean_first, clean_last,
+  output logic [wishbone_pkg::DDR3_ADDR_W-1:4] clean_first, clean_last,
   input  logic        clean_done,
   output logic        vblank_start,
   output logic        irq,
@@ -55,8 +55,9 @@ module hdmi_display #(
   output logic        sda_oe,
   input  logic        sda_in
 );
-  localparam logic [31:0] RAM_BASE = 32'h1000_0000;
-  localparam logic [32:0] RAM_END = 33'h1400_0000;
+  localparam logic [31:0] RAM_BASE = wishbone_pkg::DDR3_BASE;
+  localparam logic [32:0] RAM_END = {1'b0, wishbone_pkg::DDR3_BASE} + {1'b0, wishbone_pkg::DDR3_BYTES};
+  localparam int AW = wishbone_pkg::DDR3_ADDR_W;
   localparam logic [10:0] H_ACTIVE = 640, H_TOTAL = 800, H_SYNC = 656, H_SYNC_END = 752;
   localparam logic [10:0] V_ACTIVE = 480, V_TOTAL = 525, V_SYNC = 490, V_SYNC_END = 492;
 
@@ -78,6 +79,8 @@ module hdmi_display #(
   logic [31:0] wdata, rdata;
   logic access, req_err;
   logic [32:0] flip_end;
+  logic [31:0] wdata_off;
+  logic [32:0] flip_end_off;
   wishbone_pkg::bus_rsp_t response;
 
   logic frame_sync, frame_seen, line_sync, line_seen, vblank_sync, init_done_sync, nack_sync;
@@ -87,6 +90,8 @@ module hdmi_display #(
   assign wdata = swap_bytes(bus_req.Data);
   assign access = bus_req.Cyc && bus_req.Stb;
   assign flip_end = {1'b0, wdata} + 33'(height * stride);
+  assign wdata_off = wdata - RAM_BASE;
+  assign flip_end_off = flip_end - {1'b0, RAM_BASE};
   assign bus_rsp = response;
 
   always_comb begin
@@ -139,8 +144,8 @@ module hdmi_display #(
           back <= wdata;
           pending <= 1'b1;
           cleaning <= 1'b1;
-          clean_first <= wdata[25:4];
-          clean_last <= flip_end[25:4] - 1'b1;
+          clean_first <= wdata_off[AW-1:4];
+          clean_last <= flip_end_off[AW-1:4] - 1'b1;
           clean_start <= 1'b1;
         end
         'h4: begin
@@ -222,7 +227,9 @@ module hdmi_display #(
   logic [9:0] fetch_row;
   logic [10:0] rel;
   logic [7:0] chunk, chunks;
-  logic [25:4] fetch_addr;
+  logic [AW-1:4] fetch_addr;
+  logic [31:0] front_off;
+  assign front_off = front - RAM_BASE;
   logic [9:0] want_line;
   logic want;
 
@@ -231,7 +238,7 @@ module hdmi_display #(
 
   always_comb begin
     mem_req = '0;
-    mem_req.Adr = {6'b0, fetch_addr, 4'b0};
+    mem_req.Adr = 32'({fetch_addr, 4'b0});
     mem_req.Sel = '1;
     mem_req.Cyc = fetching;
     mem_req.Stb = fetching && !issued;
@@ -259,7 +266,7 @@ module hdmi_display #(
       fetching <= 1'b1;
       issued <= 1'b0;
       chunk <= '0;
-      fetch_addr <= front[25:4] + 22'((fetch_row * act_stride) >> 4);
+      fetch_addr <= front_off[AW-1:4] + (AW-4)'((fetch_row * act_stride) >> 4);
     end
     if (fetching) begin
       if (mem_req.Stb && !mem_rsp.Stall) issued <= 1'b1;

@@ -62,18 +62,18 @@ module de10_cpu (
   // default bus watchdog; mmc_wb answers unmapped addresses with Err, and every
   // slave terminates each access, so no bus watchdog is needed.
   // The core's L1I and L1D (8 KB each) cache the DDR3 window
-  // (mmc_wb maps 0x1000_0000-0x13FF_FFFF), which has no read or write side
+  // (mmc_wb maps 0x1000_0000-0x2EFF_FFFF), which has no read or write side
   // effects, and refill from the SoC L2 over the line ports. With an L1D and
   // RAM_BYTES=0 the core issues cacheable loads early (pipelined) through the
   // L1D. Everything else (boot ROM, MMIO) uses the uncached ports.
   // The post-commit store buffer covers exactly the cacheable DDR3 window
-  // (mmc_wb maps 0x1000_0000-0x13FF_FFFF), which has no write side effects.
+  // (mmc_wb maps 0x1000_0000-0x2EFF_FFFF), which has no write side effects.
   // MMIO lies outside it, and MMIO accesses wait for the buffer to drain, so
   // buffered framebuffer stores reach L1D before the framebuffer clean starts.
   // Define DE10_STORE_BUFFER_BYTES=0 to disable it, or DE10_STORE_BUFFER_DEPTH
   // to resize it (simulator A/B builds).
 `ifndef DE10_STORE_BUFFER_BYTES
-  `define DE10_STORE_BUFFER_BYTES 32'h0400_0000
+  `define DE10_STORE_BUFFER_BYTES wishbone_pkg::DDR3_BYTES
 `endif
 `ifndef DE10_STORE_BUFFER_DEPTH
   `define DE10_STORE_BUFFER_DEPTH 4
@@ -84,11 +84,11 @@ module de10_cpu (
     // Not exposed to Linux; W5500 uses PIO and Zicbom lacks outer-L2 support.
     .ZICBOZ(0),
     .ZICBOM(0),
-    .CACHE_BASE(32'h1000_0000),
-    .CACHE_BYTES(32'h0400_0000),
+    .CACHE_BASE(wishbone_pkg::DDR3_BASE),
+    .CACHE_BYTES(wishbone_pkg::DDR3_BYTES),
     .L1I_LINES(512),
     .L1D_LINES(512),
-    .STORE_BUFFER_BASE(32'h1000_0000),
+    .STORE_BUFFER_BASE(wishbone_pkg::DDR3_BASE),
     .STORE_BUFFER_BYTES(`DE10_STORE_BUFFER_BYTES),
     .STORE_BUFFER_DEPTH(`DE10_STORE_BUFFER_DEPTH)
   ) cpu (

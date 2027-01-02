@@ -10,9 +10,9 @@ import wishbone_pkg::*;
 // request order.
 //
 // The Avalon port (via terasic_hps_ddr3) uses 128-bit word addressing.
-// BASE_WORD offsets the CPU's DDR3 window within the 1GB HPS DDR3; the default
-// (0x2000_0000) keeps it in the upper 512MB, as in Terasic's FPGA-to-HPS-DDR3
-// demo, away from the HPS boot/Linux region.
+// BASE_WORD offsets the CPU's DDR3 window (wishbone_pkg::DDR3_BYTES) within the
+// 1GB HPS DDR3; the default (0x2000_0000) keeps it clear of the HPS boot region
+// below and the parked ARM U-Boot in the top 16 MiB.
 module ddr3 #(
   parameter logic [25:0] BASE_WORD = 26'h200_0000
 ) (
@@ -59,7 +59,7 @@ logic         ddr3_fifo_out_push;
 logic         ddr3_fifo_out_wrreq_q;
 logic         ddr3_fifo_out_rdreq_q;
 logic [127:0] ddr3_fifo_out_wdata_q;
-logic [25:0]  ddr3_fifo_out_addr_q;
+logic [wishbone_pkg::DDR3_ADDR_W-1:0] ddr3_fifo_out_addr_q;
 logic         ddr3_fifo_out_rdempty;
 logic         ddr3_fifo_out_wrfull;
 logic         ddr3_fifo_out_rdack;
@@ -171,7 +171,7 @@ always_ff @(posedge ddr3_clk)
                        ddr3_fifo_out_rdack <= '1;
                        ddr3_avl_read_req   <= ddr3_fifo_out_rdreq_q;
                        ddr3_avl_write_req  <= ddr3_fifo_out_wrreq_q;
-                       ddr3_avl_addr       <= BASE_WORD + {4'd0, ddr3_fifo_out_addr_q[25:4]};
+                       ddr3_avl_addr       <= BASE_WORD + 26'(ddr3_fifo_out_addr_q[wishbone_pkg::DDR3_ADDR_W-1:4]);
                        ddr3_avl_wdata      <= ddr3_fifo_out_wdata_q;
                        ddr3_avl_size       <= {1'b0, ddr3_fifo_out_len_q} + 9'd1;
                        ddr3_rd_left        <= ddr3_fifo_out_len_q;
@@ -285,15 +285,15 @@ always_ff @(posedge clk)
     ras_error <= '0;
   end
 
-logic [27:0] ddr3_fifo_out_unused;
+logic [54-wishbone_pkg::DDR3_ADDR_W-1:0] ddr3_fifo_out_unused;
 
 ddr3_fifo ddr3_fifo_out (
   .aclr    ( rst ),
-  .data    ( {28'b0,
+  .data    ( {(54-wishbone_pkg::DDR3_ADDR_W)'(0),
               req_len,
               req.We,
               ~req.We,
-              req.Adr[25:0],
+              req.Adr[wishbone_pkg::DDR3_ADDR_W-1:0],
               req.Data} ),
   .rdclk   ( ddr3_clk ),
   .rdreq   ( ddr3_fifo_out_rdack ),

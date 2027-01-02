@@ -376,12 +376,20 @@ end
 // The core's L1s cache the DDR3 window and refill from the L2 (cache_hier)
 // over these line ports; framebuffer cleans pass through the core's L1D first.
 wishbone_pkg::dst_req_t cpu_line_inst_req, cpu_line_data_req;
+// The L2 and everything below it use offsets into the DDR3 window.
+wishbone_pkg::dst_req_t l2_line_inst_req, l2_line_data_req;
+always_comb begin
+  l2_line_inst_req = cpu_line_inst_req;
+  l2_line_data_req = cpu_line_data_req;
+  l2_line_inst_req.Adr = cpu_line_inst_req.Adr - wishbone_pkg::DDR3_BASE;
+  l2_line_data_req.Adr = cpu_line_data_req.Adr - wishbone_pkg::DDR3_BASE;
+end
 wishbone_pkg::dst_rsp_t cpu_line_inst_rsp, cpu_line_data_rsp;
 logic cpu_cache_flush_start, cpu_cache_flush_done;
 logic cpu_cache_clean_start, cpu_cache_clean_done;
 riscv_pkg::l1_events_t cpu_l1_events;
 logic framebuffer_clean_start, framebuffer_clean_done;
-logic [25:4] framebuffer_clean_first, framebuffer_clean_last;
+logic [wishbone_pkg::DDR3_ADDR_W-1:4] framebuffer_clean_first, framebuffer_clean_last;
 
 de10_cpu riscv (
   .clk(clk),
@@ -405,8 +413,8 @@ de10_cpu riscv (
   .cache_flush_start(cpu_cache_flush_start),
   .cache_flush_done(cpu_cache_flush_done),
   .cache_clean_start(cpu_cache_clean_start),
-  .cache_clean_first({6'b000100, framebuffer_clean_first}),
-  .cache_clean_last({6'b000100, framebuffer_clean_last}),
+  .cache_clean_first(wishbone_pkg::DDR3_BASE[31:4] + 28'(framebuffer_clean_first)),
+  .cache_clean_last(wishbone_pkg::DDR3_BASE[31:4] + 28'(framebuffer_clean_last)),
   .cache_clean_done(cpu_cache_clean_done),
   .l1_events(cpu_l1_events),
   .rvfi_valid(cpu_rvfi_valid),
@@ -625,7 +633,8 @@ assign rvfi_csr_minstret_wdata = '0;
 
   cache_hier #(
     .L2_SETS   (4096),  // 256KB, 4-way
-    .L2_WAYS   (4)
+    .L2_WAYS   (4),
+    .ADDR_W    (wishbone_pkg::DDR3_ADDR_W)
   ) cache (
     .clk             (clk),
     .rst             (rst),
@@ -639,9 +648,9 @@ assign rvfi_csr_minstret_wdata = '0;
     .l1_flush_done   (cpu_cache_flush_done),
     .l1_clean_start  (cpu_cache_clean_start),
     .l1_clean_done   (cpu_cache_clean_done),
-    .line_inst_flat_i(cpu_line_inst_req),
+    .line_inst_flat_i(l2_line_inst_req),
     .line_inst_flat_o(cpu_line_inst_rsp),
-    .line_data_flat_i(cpu_line_data_req),
+    .line_data_flat_i(l2_line_data_req),
     .line_data_flat_o(cpu_line_data_rsp),
     .mem_flat_o      (cache_ddr3_req),
     .mem_flat_i      (ddr3_cache_rsp)

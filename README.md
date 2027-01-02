@@ -124,7 +124,7 @@ on-chip tests use as a scratchpad for results.
 
 DDR3 is reached through the HPS SDRAM controller's FPGA-to-SDRAM Avalon-MM port, behind a cache hierarchy and clock-crossing FIFOs. Requests follow the Avalon `waitrequest` handshake: each read or write is issued once and held until accepted, and reads complete on `readdatavalid`. Writing 1 to `DDR3CNTL` (`0xC500_0000`) writes back the caches and invalidates the L1s; the write is acknowledged once DDR3 is up to date, so code written through the data bus can then be fetched.
 
-The caches use M10K block RAM and 16-byte lines. The L1s are part of the sv-riscv core (`riscv_cache`, enabled with `CACHE_BASE`, `CACHE_BYTES`, `L1I_LINES` and `L1D_LINES` in `de10_cpu.sv`) and cover DDR3 at `0x10000000`-`0x13FFFFFF`. The L2 is in `hw/rtl/mem/cache/`:
+The caches use M10K block RAM and 16-byte lines. The L1s are part of the sv-riscv core (`riscv_cache`, enabled with `CACHE_BASE`, `CACHE_BYTES`, `L1I_LINES` and `L1D_LINES` in `de10_cpu.sv`) and cover DDR3 at `0x10000000`-`0x2EFFFFFF`. The L2 is in `hw/rtl/mem/cache/`:
 
 | Cache | Size | Organization |
 | -- | -- | -- |
@@ -393,7 +393,7 @@ cumulative totals but not yet in a section.
 | Device    | Addr High   | Addr Low    |
 | --        | --          | --          |
 | LCL MEM   | 'h0000_FFFF | 'h0000_0000 |
-| DDR3 MEM  | 'h13FF_FFFF | 'h1000_0000 |
+| DDR3 MEM  | 'h2EFF_FFFF | 'h1000_0000 |
 | LED       | 'hC000_FFFF | 'hC000_0000 |
 | KEYS      | 'hC100_FFFF | 'hC100_0000 |
 | DISPLAY   | 'hC200_FFFF | 'hC200_0000 |
@@ -954,7 +954,7 @@ core's own L1I, which returns whole 16-byte lines that the core consumes
 natively (`FETCH_LINES=1`). Cacheable DDR3 loads may issue early, ahead of the
 ROB head, into the pipelined L1D. The core's
 post-commit store buffer (4 entries) covers the cacheable DDR3 window
-`0x10000000`-`0x13FFFFFF`; MMIO stays outside it, and MMIO accesses wait for
+`0x10000000`-`0x2EFFFFFF`; MMIO stays outside it, and MMIO accesses wait for
 the buffer to drain.
 
 To compare configurations, build additional simulators in separate directories
@@ -1177,7 +1177,7 @@ Linux 6.12 reached the initramfs launcher in Verilator with the earlier nine-sou
 2. OpenSBI 1.7 (`generic` platform, `fw_jump`) runs in M-mode at `0x1000_0000` with the device tree embedded, uses the CLINT for the timer and IPIs and the 16550 for its console, emulates misaligned accesses, and enters the kernel in S-mode at `0x1040_0000` ([kernel boot requirements](https://docs.kernel.org/arch/riscv/boot.html)).
 3. Linux 6.12 (tinyconfig plus `sw/linux/de10nano.config`) runs without an FPU and uses SBI earlycon, then the 8250 driver on `ttyS0` with its receive interrupt through PLIC context 1. Its libc-free initramfs launcher mounts the FAT boot partition and can start the RV32IMAC/ILP32 soft-float Doom and Bad Apple apps from it.
 
-`sw/linux/de10nano.dts` describes the platform: `riscv,clint0`, `sifive,plic-1.0.0` with M- and S-mode contexts, the `ns16550a` UART, 64 MiB of DDR3, native SD host, HDMI DRM controller, and SiFive-compatible PIO SPI connected to an external W5500 module. The PLIC has twelve sources; the SPI controller and W5500 use sources 8 and 9, the SD host 10, HDMI 11, and the keys (`altr,pio-1.0` GPIO with a `gpio-keys` node for KEY1) 12. The timebase and peripheral clock are 50 MHz.
+`sw/linux/de10nano.dts` describes the platform: `riscv,clint0`, `sifive,plic-1.0.0` with M- and S-mode contexts, the `ns16550a` UART, 496 MiB of DDR3, native SD host, HDMI DRM controller, and SiFive-compatible PIO SPI connected to an external W5500 module. The PLIC has twelve sources; the SPI controller and W5500 use sources 8 and 9, the SD host 10, HDMI 11, and the keys (`altr,pio-1.0` GPIO with a `gpio-keys` node for KEY1) 12. The timebase and peripheral clock are 50 MHz.
 
 To build, put `linux-6.12.x/` and `opensbi-1.7/` source trees in a work directory (outside OneDrive on Windows, for example `C:\tmp\rvlinux`) and run `util/build_linux.sh <work-dir>` from the repository root in Linux or MSYS2. In addition to the base kernel, the script stages and builds the in-tree SD host and HDMI DRM drivers, plus the upstream SiFive SPI and W5500 drivers. It needs the RISC-V bare-metal toolchain, `ld.lld`, `make`, `gcc`, `bison`, `flex`, `bc`, `perl` and `cpio`. The build outputs are in `build/linux/out`, including `linux-ddr.bin` (OpenSBI at offset 0, kernel at 4 MiB), and FAT boot files. `python dv/verilator/check_linux.py` boots the simulator image and checks the serial launcher/echo.
 
@@ -1255,8 +1255,11 @@ and clips, run `python util\build_linux_apps.py badapple`.
 All four use the same 640×480 HDMI timing. Rebuild Linux for the updated
 launcher and DRM driver. On a system with a shell, the equivalent manual
 invocation is, for example, `./badapple 2x 30 badapple-2x30.mono`. The player
-skips late frames instead of slowing down and reports completed flips,
-skipped frames, and achieved fps at exit. No runtime video decoder or sound
+loops until any key is pressed on the UART (Ctrl-C also works), skips late
+frames instead of slowing down, and reports completed flips, skipped frames,
+loop count, and achieved fps at exit, plus the worst draw and flip times and
+how often its background SD reader (a 64-frame ring, filled before playback
+starts and reported as SD KB/s, that hides readahead stalls) ran dry. No runtime video decoder or sound
 support is needed.
 
 The board boot path loads RISC-V U-Boot, OpenSBI and Linux from FAT into an

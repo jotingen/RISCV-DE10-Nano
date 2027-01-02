@@ -21,7 +21,7 @@
 #define HDMI_CTRL_2X      4u
 
 #define DDR3_BASE       0x10000000u
-#define DDR3_END        0x14000000u
+#define DDR3_END        0x2F000000u
 
 #ifndef SIMULATION
   #define DISPLAY_HEIGHT    240

@@ -45,8 +45,8 @@ Other Linux-related core items, agreed with the sv-riscv work:
 ## 1. DDR3 expansion
 
 The board has one 1 GiB DDR3 device on the HPS. The RISC-V reaches it through
-`f2h_sdram0`, which can address all of it, but today `ddr3.sv` maps only a
-64 MiB window (`0x1000_0000`-`0x13FF_FFFF` to HPS `0x2000_0000`). After the
+`f2h_sdram0`, which can address all of it, but today `ddr3.sv` maps a 496 MiB
+window (`0x1000_0000`-`0x2EFF_FFFF` to HPS `0x2000_0000`-`0x3EFF_FFFF`). After the
 handoff the ARM only runs the parking loop in `sw/hps/handoff.cmd`, from its
 relocated U-Boot at the top of DDR3, so the RISC-V should get everything else.
 
@@ -72,8 +72,10 @@ relocated U-Boot at the top of DDR3, so the RISC-V should get everything else.
 5. Verify with the SoC regressions, a Linux simulator boot and a board memory
    test over the whole range.
 
-If measuring is delayed, an intermediate step keeps the `0x2000_0000` offset and
-grows the window to 496 MiB, which stays clear of everything the ARM uses.
+The intermediate step is done: keeping the `0x2000_0000` offset, the window grew
+from 64 MiB to 496 MiB, which stays clear of everything the ARM uses. The
+launcher's `memtest` command writes and reads back all free RAM on the board.
+U-Boot's device tree still describes only the first 64 MiB, which is all it uses.
 
 ## 2. Ethernet
 
@@ -116,7 +118,7 @@ not part of this RISC-V network path.
   OpenSBI passes its embedded device tree to Linux after taking control;
   U-Boot must not load a separate DTB into its reserved memory. The existing
   HPS handoff grants the SD card to the FPGA and remains unchanged.
-- The kernel uses the current 64 MiB DDR3 mapping and a built-in initramfs;
+- The kernel uses the current 496 MiB DDR3 mapping and a built-in initramfs;
   the UART launcher mounts `devtmpfs` to expose device nodes before mounting
   FAT. The kernel builds in VFAT's default CP437 and ISO-8859-1 tables so
   the launcher can mount the card without kernel modules. A persistent ext4

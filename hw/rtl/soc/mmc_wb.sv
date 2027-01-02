@@ -120,8 +120,8 @@ logic [15:0]    debug_stb_cnt;
 //Memory mapping
 logic [31:0]    MEM_ADDR_LO      = 'h0000_0000;
 logic [31:0]    MEM_ADDR_HI      = 'h0000_FFFF;
-logic [31:0]    DDR3_ADDR_LO     = 'h1000_0000;
-logic [31:0]    DDR3_ADDR_HI     = 'h13FF_FFFF;
+logic [31:0]    DDR3_ADDR_LO     = wishbone_pkg::DDR3_BASE;
+logic [31:0]    DDR3_ADDR_HI     = wishbone_pkg::DDR3_BASE + wishbone_pkg::DDR3_BYTES - 1;
 logic [31:0]    LED_ADDR_LO      = 'hC000_0000;
 logic [31:0]    LED_ADDR_HI      = 'hC000_FFFF;
 logic [31:0]    KEYS_ADDR_LO     = 'hC100_0000;

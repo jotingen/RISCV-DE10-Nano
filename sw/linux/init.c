@@ -32,6 +32,13 @@
 #define TIOCSPTLCK 0x40045431
 #define TIOCGPTPEER 0x5441
 #define POLLIN 0x1
+#define SYS_sysinfo 179
+#define SYS_mmap 222
+#define PROT_READ 0x1
+#define PROT_WRITE 0x2
+#define MAP_PRIVATE 0x02
+#define MAP_ANONYMOUS 0x20
+#define MEMTEST_MARGIN_MIB 16
 
 struct termios {
   unsigned int c_iflag, c_oflag, c_cflag, c_lflag;
@@ -41,6 +48,16 @@ struct termios {
 struct pollfd {
   int fd;
   short events, revents;
+};
+
+struct sysinfo {
+  long uptime;
+  unsigned long loads[3];
+  unsigned long totalram, freeram, sharedram, bufferram, totalswap, freeswap;
+  unsigned short procs, pad;
+  unsigned long totalhigh, freehigh;
+  unsigned int mem_unit;
+  char reserved[8];
 };
 
 static long sys3(long n, long a0, long a1, long a2) {
@@ -64,15 +81,122 @@ static long sys5(long n, long a0, long a1, long a2, long a3, long a4) {
   return r_a0;
 }
 
+static long sys6(long n, long a0, long a1, long a2, long a3, long a4, long a5) {
+  register long r_a0 asm("a0") = a0;
+  register long r_a1 asm("a1") = a1;
+  register long r_a2 asm("a2") = a2;
+  register long r_a3 asm("a3") = a3;
+  register long r_a4 asm("a4") = a4;
+  register long r_a5 asm("a5") = a5;
+  register long r_a7 asm("a7") = n;
+  asm volatile ("ecall" : "+r"(r_a0) :
+                "r"(r_a1), "r"(r_a2), "r"(r_a3), "r"(r_a4), "r"(r_a5), "r"(r_a7) : "memory");
+  return r_a0;
+}
+
 static void puts_fd1(const char *s) {
   long n = 0;
   while(s[n]) n++;
   sys3(SYS_write, 1, (long)s, n);
 }
 
+static void put_num(unsigned long v) {
+  char digits[12];
+  int i = sizeof(digits);
+  digits[--i] = 0;
+  do {
+    digits[--i] = '0' + v % 10;
+    v /= 10;
+  } while (v);
+  puts_fd1(&digits[i]);
+}
+
+static void put_hex(unsigned long v) {
+  char digits[11];
+  digits[0] = '0';
+  digits[1] = 'x';
+  for (int i = 0; i < 8; ++i)
+    digits[2 + i] = "0123456789abcdef"[(v >> (28 - 4 * i)) & 15];
+  digits[10] = 0;
+  puts_fd1(digits);
+}
+
 static int equal(const char *a, const char *b) {
   while (*a && *a == *b) { a++; b++; }
   return *a == *b;
+}
+
+// Fills all free RAM but a margin with address-derived patterns and reads it
+// back, in a child so an OOM kill cannot take down init.
+static void memtest(void) {
+  struct sysinfo info;
+  if (sys3(SYS_sysinfo, (long)&info, 0, 0) < 0) {
+    puts_fd1("memtest: sysinfo failed\n");
+    return;
+  }
+  unsigned long unit = info.mem_unit ? info.mem_unit : 1;
+  unsigned long total_mib = info.totalram / (1048576 / unit);
+  unsigned long free_mib = info.freeram / (1048576 / unit);
+  puts_fd1("memtest: MemTotal ");
+  put_num(total_mib);
+  puts_fd1(" MiB, free ");
+  put_num(free_mib);
+  puts_fd1(" MiB\n");
+  if (free_mib <= MEMTEST_MARGIN_MIB) {
+    puts_fd1("memtest: not enough free memory\n");
+    return;
+  }
+  unsigned long bytes = (free_mib - MEMTEST_MARGIN_MIB) << 20;
+  long map = sys6(SYS_mmap, 0, bytes, PROT_READ | PROT_WRITE,
+                  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (map < 0 && map > -4096) {
+    puts_fd1("memtest: mmap failed\n");
+    return;
+  }
+  volatile unsigned long *mem = (volatile unsigned long *)map;
+  unsigned long words = bytes / sizeof(unsigned long);
+  unsigned long errors = 0;
+  for (unsigned int pass = 0; pass < 2; ++pass) {
+    unsigned long flip = pass ? ~0ul : 0;
+    puts_fd1(pass ? "memtest: pass 2 (inverted address) " : "memtest: pass 1 (address) ");
+    for (unsigned long i = 0; i < words; ++i) {
+      mem[i] = ((unsigned long)&mem[i]) ^ flip;
+      if ((i & ((32ul << 20) / sizeof(unsigned long) - 1)) == 0)
+        puts_fd1("w");
+    }
+    for (unsigned long i = 0; i < words; ++i) {
+      unsigned long got = mem[i], want = ((unsigned long)&mem[i]) ^ flip;
+      if (got != want && errors++ < 8) {
+        puts_fd1("\nmemtest: at ");
+        put_hex((unsigned long)&mem[i]);
+        puts_fd1(" read ");
+        put_hex(got);
+        puts_fd1(" want ");
+        put_hex(want);
+      }
+      if ((i & ((32ul << 20) / sizeof(unsigned long) - 1)) == 0)
+        puts_fd1("r");
+    }
+    puts_fd1("\n");
+  }
+  puts_fd1("memtest: ");
+  put_num(bytes >> 20);
+  puts_fd1(" MiB tested, ");
+  put_num(errors);
+  puts_fd1(errors ? " errors: FAIL\n" : " errors: PASS\n");
+}
+
+static void wait_child(long child) {
+  if (child < 0) {
+    puts_fd1("could not start application process\n");
+    return;
+  }
+  long ret;
+  do {
+    ret = sys5(SYS_waitid, P_PID, child, 0, WEXITED, 0);
+  } while (ret == -EINTR);
+  if (ret < 0)
+    puts_fd1("could not wait for application process\n");
 }
 
 static void launch(const char *path, char *const *args) {
@@ -84,16 +208,17 @@ static void launch(const char *path, char *const *args) {
     sys3(SYS_exit, 127, 0, 0);
     for (;;) {}
   }
-  if (child < 0) {
-    puts_fd1("could not start application process\n");
-    return;
+  wait_child(child);
+}
+
+static void run_memtest(void) {
+  long child = sys5(SYS_clone, SIGCHLD, 0, 0, 0, 0);
+  if (child == 0) {
+    memtest();
+    sys3(SYS_exit, 0, 0, 0);
+    for (;;) {}
   }
-  long ret;
-  do {
-    ret = sys5(SYS_waitid, P_PID, child, 0, WEXITED, 0);
-  } while (ret == -EINTR);
-  if (ret < 0)
-    puts_fd1("could not wait for application process\n");
+  wait_child(child);
 }
 
 static void write_all(int fd, const char *s, long n) {
@@ -124,7 +249,7 @@ static void shell(long mounted) {
   puts_fd1("\nDE10-Nano Linux launcher\n");
   if (mounted < 0)
     puts_fd1("SD apps unavailable; check the HPS card handoff and FAT partition\n");
-  puts_fd1("Commands: doom, badapple, help\n# ");
+  puts_fd1("Commands: doom, badapple, memtest, help\n# ");
   for(;;) {
     long n = sys3(SYS_read, 0, (long)buf, sizeof(buf) - 1);
     if(n > 0) {
@@ -134,8 +259,11 @@ static void shell(long mounted) {
       if (end == 0) {
       } else if (equal(buf, "doom")) {
         launch(doom[0], doom);
+      } else if (equal(buf, "memtest")) {
+        run_memtest();
       } else if (equal(buf, "help")) {
-        puts_fd1("doom (Freedoom IWAD on FAT), badapple [native15|native30|2x15|2x30], help\n");
+        puts_fd1("doom (Freedoom IWAD on FAT), badapple [native15|native30|2x15|2x30],\n"
+                 "memtest (write/read back all free RAM), help\n");
       } else {
         const char *command = equal(buf, "badapple") ? "badapple 2x15" : buf;
         unsigned int i;

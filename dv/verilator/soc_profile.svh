@@ -122,7 +122,7 @@ assign sim_params[14] = 32'(riscv.cpu.L1D_LINES);
 
 function automatic int profile_region(input logic [31:0] adr);
     if (adr < 32'h0001_0000) return 1;
-    if (adr >= 32'h1000_0000 && adr < 32'h1400_0000)
+    if (adr >= 32'h1000_0000 && adr < 32'h2F00_0000)
         return profile_fb_valid && adr >= profile_fb_lo && adr <= profile_fb_hi ? 2 : 0;
     return 3;
 endfunction

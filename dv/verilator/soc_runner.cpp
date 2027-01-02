@@ -45,7 +45,7 @@
 
 namespace {
 constexpr uint32_t ddr_base = 0x2000000; // HPS port addresses 16-byte lines.
-constexpr uint32_t ddr_lines = 0x400000;
+constexpr uint32_t ddr_lines = 0x1F00000; // 496 MiB window
 constexpr uint64_t core_half = 7353, periph_half = 10000, ddr_half = 5000; // ps
 constexpr auto profile_interval = std::chrono::seconds(5);
 using Line = std::array<uint32_t, 4>;
@@ -476,7 +476,7 @@ void load_ddr(std::vector<Line>& ddr, const std::string& path) {
     char byte;
     size_t i = 0;
     while (input.get(byte)) {
-        if (i == ddr.size() * 16) throw std::runtime_error("DDR3 image exceeds 64 MiB");
+        if (i == ddr.size() * 16) throw std::runtime_error("DDR3 image exceeds the 496 MiB window");
         ddr[i / 16][(i % 16) / 4] |= uint32_t(static_cast<unsigned char>(byte)) << (8 * (3 - i % 4));
         ++i;
     }

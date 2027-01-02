@@ -17,10 +17,11 @@ def main():
     exe = root / "build" / "soc-sim" / ("soc_sim.exe" if os.name == "nt" else "soc_sim")
     image = root / "build" / "linux" / "out" / "linux-ddr.bin"
     launcher = b"DE10-Nano Linux launcher\n"
-    prompt = b"Commands: doom, badapple, help\n# "
+    prompt = b"Commands: doom, badapple, memtest, help\n# "
     line, reply = b"hello linux\r", b"echo: hello linux\n# "
     help_line = b"help\r"
-    help_reply = b"doom (Freedoom IWAD on FAT), badapple [native15|native30|2x15|2x30], help\n# "
+    help_reply = (b"doom (Freedoom IWAD on FAT), badapple [native15|native30|2x15|2x30],\n"
+                  b"memtest (write/read back all free RAM), help\n# ")
     timeout = float(os.environ.get("LINUX_BOOT_TIMEOUT", 3 * 3600))
 
     sim = subprocess.Popen([

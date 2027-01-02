@@ -12,7 +12,7 @@ module hdmi_display_tb;
   logic [7:0] mem_len;
   wishbone_pkg::dst_rsp_t mem_rsp = '0;
   logic clean_start, clean_done = 0, vblank_start, irq;
-  logic [25:4] clean_first, clean_last;
+  logic [wishbone_pkg::DDR3_ADDR_W-1:4] clean_first, clean_last;
   logic tx_clk, tx_de, tx_hs, tx_vs, scl_oe, sda_oe;
   logic [23:0] tx_d;
   int cleans = 0;
@@ -101,7 +101,7 @@ module hdmi_display_tb;
                                                input bit xrgb, input int x, input int y);
     logic [31:0] a;
     logic [15:0] p;
-    a = base + y * stride + x * (xrgb ? 4 : 2);
+    a = base - wishbone_pkg::DDR3_BASE + y * stride + x * (xrgb ? 4 : 2);
     if (xrgb) return {mem_byte(a + 2), mem_byte(a + 1), mem_byte(a)};
     p = {mem_byte(a + 1), mem_byte(a)};
     return {p[15:11], p[15:13], p[10:5], p[10:9], p[4:0], p[4:2]};
@@ -181,7 +181,7 @@ module hdmi_display_tb;
     if (value[0]) $fatal(1, "vblank status not cleared");
     rd(16'h0008, value);
     if (value != 32'h1000_0000 || cleans != 1) $fatal(1, "flip: front %h, %0d cleans", value, cleans);
-    if (dut.clean_first != 22'h0 || dut.clean_last != 22'((200 * 640) / 16 - 1))
+    if (dut.clean_first != 0 || dut.clean_last != (200 * 640) / 16 - 1)
       $fatal(1, "clean range %h..%h", dut.clean_first, dut.clean_last);
     check_frame(32'h1000_0000, 320, 200, 640, 0, 2, 24'h123456);
 
@@ -191,6 +191,14 @@ module hdmi_display_tb;
     wr(16'h000C, 32'h1004_0010);
     do rd(16'h0004, value); while (value[0]);
     check_frame(32'h1004_0010, 160, 120, 1024, 1, 1, 24'h123456);
+
+    // Top of the 496 MiB window: offsets need all DDR3_ADDR_W bits.
+    wr(16'h000C, 32'h2EFF_0000, 1);
+    wr(16'h000C, 32'h2EFE_0000);
+    do rd(16'h0004, value); while (value[0]);
+    if (dut.clean_first != 'h1EFE000 || dut.clean_last != 'h1EFE000 + (120 * 1024) / 16 - 1)
+      $fatal(1, "high clean range %h..%h", dut.clean_first, dut.clean_last);
+    check_frame(32'h2EFE_0000, 160, 120, 1024, 1, 1, 24'h123456);
 
     rd(16'h0004, value);
     if (value[2]) $fatal(1, "line fetch underflow");
